@@ -735,7 +735,7 @@ struct CoursesPageSwipe: UIViewRepresentable {
         }
         func detach() { pan.view?.removeGestureRecognizer(pan) }
 
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             let speed = pan.velocity(in: pan.view)
             guard let swipe, abs(speed.x) > abs(speed.y) else { return false }
             return swipe.page == 1 ? speed.x > 0 : speed.x < 0
