@@ -49,14 +49,13 @@ struct CoursesHome: View {
 
     private var pageSwipe: CoursesPageSwipe {
         CoursesPageSwipe(page: page, changed: { dragFraction = $0 }, ended: { distance, speed in
-            let projected = distance + speed * 0.18
-            let target = CGFloat(page) - projected
-            settle(on: target < 0.5 ? 0 : 1)
+            let projected = CGFloat(page) - distance - speed * 0.18
+            settle(on: projected < 0.5 ? 0 : 1)
         })
     }
 
     private func settle(on target: Int) {
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 1)) {
             page = target
             dragFraction = 0
         }
@@ -96,19 +95,18 @@ struct CoursesHome: View {
             } else {
                 // Both vertical scroll views inherit the same safe area as the other root tabs.
                 // Only their horizontal positions change when swiping to the Noticeboard.
-                ZStack {
+                CoursesPageTransition(position: position) { progress in
                     DailyInfoView(pageSwipe: pageSwipe)
-                        .modifier(CoursePageOffset(fraction: -position))
+                        .modifier(CoursePageOffset(fraction: -progress))
                         .allowsHitTesting(page == 0)
                         .accessibilityHidden(page != 0)
                         .accessibilityAction(named: "Show courses") { settle(on: 1) }
                     CoursesView(pageSwipe: pageSwipe)
-                        .modifier(CoursePageOffset(fraction: 1 - position))
+                        .modifier(CoursePageOffset(fraction: 1 - progress))
                         .allowsHitTesting(page == 1)
                         .accessibilityHidden(page != 1)
                         .accessibilityAction(named: "Show Noticeboard") { settle(on: 0) }
                 }
-                .background(TabBarFollower(progress: position))
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -678,6 +676,25 @@ struct DailyEditSheet: View {
 }
 
 
+// Drive the pages and the UIKit tab bar from the same interpolated position,
+// including the frames after the finger lifts.
+private struct CoursesPageTransition<Pages: View>: View, Animatable {
+    var position: CGFloat
+    @ViewBuilder let pages: (CGFloat) -> Pages
+
+    var animatableData: CGFloat {
+        get { position }
+        set { position = newValue }
+    }
+
+    var body: some View {
+        let progress = min(1, max(0, position))
+        ZStack { pages(progress) }
+            .background(TabBarFollower(progress: progress))
+            .animation(nil, value: progress)
+    }
+}
+
 // Moves a page by a fraction of its own width without introducing a clipping viewport.
 private struct CoursePageOffset: GeometryEffect {
     var fraction: CGFloat
@@ -767,12 +784,9 @@ struct CoursesPageSwipe: UIViewRepresentable {
     }
 }
 
-private struct TabBarFollower: UIViewRepresentable, Animatable {
-    var progress: CGFloat
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
+private struct TabBarFollower: UIViewRepresentable {
+    let progress: CGFloat
+
     func makeUIView(context: Context) -> ProbeView {
         let v = ProbeView()
         v.isUserInteractionEnabled = false
@@ -810,12 +824,12 @@ private struct TabBarFollower: UIViewRepresentable, Animatable {
             if bar == nil { bar = findTabBar() }
             guard let bar, let host = bar.superview else { return }
             let p = progress
-            if p >= 0.995 {
+            if p >= 1 {
                 // My courses at rest: the plain bar, and no veil anywhere (nothing of it may stay on screen)
                 removeVeil()
                 bar.alpha = 1
                 bar.isUserInteractionEnabled = true
-            } else if p <= 0.005 {
+            } else if p <= 0 {
                 // Noticeboard at rest: the bar is simply not drawn (the veil was fully opaque a moment ago, so no change shows)
                 removeVeil()
                 bar.alpha = 0
@@ -823,7 +837,7 @@ private struct TabBarFollower: UIViewRepresentable, Animatable {
             } else {
                 // in between: the bar stays at alpha 1 and the veil covers it by 1 - p.
                 bar.alpha = 1
-                bar.isUserInteractionEnabled = p > 0.6
+                bar.isUserInteractionEnabled = false
                 let v = veil ?? makeVeil()
                 if v.superview !== host { host.insertSubview(v, aboveSubview: bar) } else { host.bringSubviewToFront(v) }
                 // cover only the bar's own pill (the union of its visible parts), not the strip down to the screen edge
