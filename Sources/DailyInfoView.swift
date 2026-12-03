@@ -47,13 +47,13 @@ struct CoursesHome: View {
 
     private func pageSwipe(for index: Int) -> CoursesPageSwipe {
         CoursesPageSwipe(pager: pager, index: index, activePage: page, ended: { speed in
-            let projected = pager.position - speed * 0.18
-            settle(on: projected < 0.5 ? 0 : 1)
+            let projected = pager.dragPosition - speed * 0.18
+            settle(on: projected < 0.5 ? 0 : 1, velocity: -speed)
         }, cancelled: { settle(on: page) })
     }
 
-    private func settle(on target: Int) {
-        pager.settle(to: target, animated: !reduceMotion)
+    private func settle(on target: Int, velocity: CGFloat = 0) {
+        pager.settle(to: target, velocity: velocity, animated: !reduceMotion)
         page = target
     }
 
@@ -681,6 +681,10 @@ final class CoursesPager: NSObject, ObservableObject {
     private var animator: CADisplayLink?
     private var startTime: CFTimeInterval?
     private var startPosition: CGFloat = 1
+    private var initialSlope: CGFloat = 0
+    private var duration: CFTimeInterval = 0
+    private var dragging = false
+    private(set) var dragPosition: CGFloat = 1
     private var targetPage = 1
     private var dragStart: CGFloat = 1
     private(set) var position: CGFloat = 1
@@ -693,14 +697,18 @@ final class CoursesPager: NSObject, ObservableObject {
     func beginDrag() {
         stopAnimation()
         dragStart = position
+        dragPosition = position
+        dragging = true
+        startDisplayLink()
     }
 
     func drag(by distance: CGFloat) {
-        position = min(1, max(0, dragStart - distance))
-        updateViews()
+        dragPosition = min(1, max(0, dragStart - distance))
     }
 
-    func settle(to page: Int, animated: Bool) {
+    func settle(to page: Int, velocity: CGFloat, animated: Bool) {
+        if dragging { position = dragPosition }
+        dragging = false
         stopAnimation()
         targetPage = page
         guard animated, abs(position - CGFloat(page)) > 0.001 else {
@@ -709,26 +717,45 @@ final class CoursesPager: NSObject, ObservableObject {
             return
         }
         startPosition = position
+        let distance = CGFloat(page) - startPosition
+        duration = 0.20 + 0.14 * abs(Double(distance))
+        // Match the release velocity where possible, with a monotonic finish.
+        initialSlope = min(3, max(0, velocity * CGFloat(duration) / distance))
+        startTime = CACurrentMediaTime()
+        startDisplayLink()
+    }
+
+    private func startDisplayLink() {
+        let window = courses?.window ?? noticeboard?.window
+        let rate = Float(min(120, window?.windowScene?.screen.maximumFramesPerSecond ?? 60))
         let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, rate), maximum: rate, preferred: rate)
         animator = link
         link.add(to: .main, forMode: .common)
     }
 
     func finishTransition() {
+        dragging = false
         stopAnimation()
         position = CGFloat(targetPage)
         updateViews()
     }
 
     @objc private func step(_ link: CADisplayLink) {
-        let start = startTime ?? link.timestamp
-        startTime = start
-        let elapsed = link.targetTimestamp - start
-        let duration = 0.20 + 0.14 * abs(Double(targetPage) - Double(startPosition))
-        let remaining = max(0, 1 - elapsed / duration)
-        let progress = CGFloat(1 - remaining * remaining * remaining)
+        if dragging {
+            guard position != dragPosition else { return }
+            position = dragPosition
+            updateViews()
+            return
+        }
+
+        guard let startTime else { return }
+        let elapsed = link.targetTimestamp - startTime
+        let t = CGFloat(min(1, max(0, elapsed / duration)))
+        let remaining = 1 - t
+        let progress = t * t * (3 - 2 * t) + initialSlope * t * remaining * remaining
         position = startPosition + (CGFloat(targetPage) - startPosition) * progress
-        if remaining == 0 { finishTransition() } else { updateViews() }
+        if t == 1 { finishTransition() } else { updateViews() }
     }
 
     private func stopAnimation() {

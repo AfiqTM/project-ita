@@ -1063,7 +1063,7 @@ struct GreetingBar<Trailing: View>: View {
 
     @ViewBuilder private var textRow: some View {
         if playing && themes.theme == .terminal {
-            TimelineView(.animation(minimumInterval: 1.0 / 20)) { ctx in
+            TimelineView(.animation) { ctx in
                 let e = ctx.date.timeIntervalSince(t0)
                 let dim = Color(hex: themes.palette.accent).opacity(0.55)
                 greeting(ScrambleText.make(hello, offset: 0, elapsed: e, dim: dim),
@@ -1312,7 +1312,7 @@ private struct TerminalCursor: View {
     @ObservedObject private var themes = ThemeStore.shared
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 20)) { ctx in
+        TimelineView(.animation) { ctx in
             let e = ctx.date.timeIntervalSince(start)
             let locked = (0..<letters).filter { ScrambleText.lockTime($0) <= e }.count
             let last = ScrambleText.lockTime(letters - 1)

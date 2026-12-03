@@ -23,6 +23,7 @@ targets:
     info:
       path: Plists/iTaleem-Info.plist
       properties:
+        CADisableMinimumFrameDurationOnPhone: true
         UIBackgroundModes:
           - fetch
         CFBundleURLTypes:

@@ -459,10 +459,10 @@ struct CourseDeckView: View {
         }
     }
 
-    /// The water scene redraws 30 times a second; the cards (cheap, just moving) run at the full screen rate
+    /// Let the system pace the water and card motion to the display.
     @ViewBuilder private func sceneAndCards(_ L: Layout) -> some View {
         ZStack(alignment: .topLeading) {
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tl in
+            TimelineView(.animation) { tl in
                 sceneLayer(L, tl.date)
             }
             if !courses.isEmpty {
@@ -937,7 +937,7 @@ struct DeckWaterView: UIViewRepresentable {
         let v = MTKView(frame: .zero, device: DeckMetalCore.shared?.device)
         v.delegate = context.coordinator
         v.colorPixelFormat = .bgra8Unorm
-        v.preferredFramesPerSecond = 60
+        v.preferredFramesPerSecond = 120
         v.framebufferOnly = true
         v.isOpaque = true
         v.isUserInteractionEnabled = false

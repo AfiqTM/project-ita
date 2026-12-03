@@ -257,7 +257,7 @@ struct WaterFill: View {
 
     var body: some View {
         if animated {
-            TimelineView(.animation(minimumInterval: 1.0 / 20)) { ctx in
+            TimelineView(.animation) { ctx in
                 layer(ctx.date.timeIntervalSinceReferenceDate * 1.4)
             }
         } else {
