@@ -43,9 +43,6 @@ struct CoursesHome: View {
     @State private var page = 1            // 0 = Noticeboard (left), 1 = My courses (right, home)
 
     private let tabBarClearance: CGFloat = 96
-    /// My courses is laid out this far below the bottom of the screen, so its list is never cut off a few points above the
-    /// edge (a thin black strip showed under the tab bar there). The room for the tab bar grows by the same amount.
-    private let bottomOverscan: CGFloat = 40
 
     private var windowHeight: CGFloat {
         UIApplication.shared.connectedScenes
@@ -83,12 +80,9 @@ struct CoursesHome: View {
                     // the tab bar follows the swipe (see TabBarFollower), so it fades together with the pages
                     .background(TabBarFollower())
                     .tag(0)
-                CoursesView()
-                    .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: top) }
-                    .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarClearance + bottomOverscan) }
+                CoursesView(topClearance: top, bottomClearance: tabBarClearance)
                     .ignoresSafeArea(.container, edges: [.top, .bottom])
-                    .padding(.bottom, -bottomOverscan)                       // reaches past the bottom edge of the screen
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)   // ... but the page keeps its size and stays at the top
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .tag(1)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
