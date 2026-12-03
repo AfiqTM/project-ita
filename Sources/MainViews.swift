@@ -419,7 +419,9 @@ struct CoursesView: View {
                 }
                 if loading { ProgressView().tint(Theme.accent).frame(maxWidth: .infinity) }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 16)
             .background(pageSwipe)
             .id("coursesTop")
         }
