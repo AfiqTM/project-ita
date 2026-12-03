@@ -280,6 +280,18 @@ extension UIColor {
 // Terminal: a green glow and a thin green outline, like a terminal window.
 // Red Dead: flat black card, dark-red outline, red strip on top and a dark drop shadow, like the game's banners.
 // Retro: the usual rounded corners with a thick outline and a hard offset block shadow, like an arcade bezel.
+struct ThemePressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.5)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.985 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 struct GlowCard: ViewModifier {
     var radius: CGFloat = 14
     @ObservedObject private var themes = ThemeStore.shared
@@ -295,7 +307,7 @@ struct GlowCard: ViewModifier {
         let layers: [(Color, CGFloat, CGFloat, CGFloat)]
         switch p.card {
         case .glow, .terminal:
-            layers = [(g.opacity(0.85), 5, 0, 0), (g.opacity(0.5), 15, 0, 0), (g.opacity(0.25), 32, 0, 0)]
+            layers = [(g.opacity(0.65), 3, 0, 0), (g.opacity(0.34), 10, 0, 0), (g.opacity(0.14), 20, 0, 0)]
         case .soft:
             layers = [(Color.black.opacity(0.06), 6, 0, 2), (Color.black.opacity(0.04), 18, 0, 6), (Color.clear, 0, 0, 0)]
         case .pixel:
@@ -306,11 +318,15 @@ struct GlowCard: ViewModifier {
             layers = [(Color.black.opacity(0.7), 6, 0, 3), (Color.black.opacity(0.45), 18, 0, 8), (Color.clear, 0, 0, 0)]
         }
         return content
-            .background(Color(hex: p.surface))
+            .background {
+                LinearGradient(colors: [Color(hex: p.accent).opacity(pixel ? 0 : 0.055), .clear],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .background(Color(hex: p.surface))
+            }
             // western: a red banner along the top edge with a torn-paper lower edge (inside the rounded corners)
             .overlay(alignment: .top) { TornBand().fill(Color(hex: p.accent)).frame(height: western ? 9 : 0) }
             .clipShape(shape)
-            .overlay(shape.stroke(Color(hex: p.line), lineWidth: p.card == .glow ? 0 : (pixel ? p.hardLine : 1)))
+            .overlay(shape.strokeBorder(Color(hex: p.line).opacity(pixel ? 1 : 0.72), lineWidth: pixel ? p.hardLine : 1).allowsHitTesting(false))
             .background {
                 if notebook { shape.fill(g).offset(x: p.hardOffset, y: p.hardOffset) }
             }
@@ -449,18 +465,23 @@ struct RowIcon<Content: View>: View {
                 .frame(width: 34, height: 34)
                 .background(Color(hex: ThemeStore.shared.theme.scheme == .dark ? 0x2E2E30 : 0xF2F2F4), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         } else {
-            content.foregroundColor(Theme.accent).frame(width: 26)
+            content
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(Theme.accent)
+                .frame(width: 34, height: 34)
+                .background(Theme.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
     }
 }
 
 // Line between two rows of a card. Notebook: thin light grey, starting at the text. Other themes: the usual full-width line.
 struct RowDivider: View {
+    @Environment(\.displayScale) private var displayScale
     var body: some View {
         if ThemeStore.shared.theme.isNotebook {
             Rectangle().fill(Theme.softLine).frame(height: 1).padding(.leading, 64)
         } else {
-            Rectangle().fill(Theme.line).frame(height: 1)
+            Rectangle().fill(Theme.line).frame(height: 1 / displayScale)
         }
     }
 }
@@ -630,7 +651,7 @@ struct NotebookBackLabel: View {
             NotebookSquare { Image(systemName: "arrow.left").font(.system(size: 19, weight: .semibold)).foregroundColor(Theme.txt) }
                 .padding(.trailing, 3).padding(.bottom, 3)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ThemePressStyle())
         .accessibilityLabel("Back")
     }
 }

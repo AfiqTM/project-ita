@@ -104,7 +104,7 @@ struct UserProfileView: View {
             } label: {
                 ProfilePhoto(name: displayName, urls: [p?.profileimageurl, imageURL], size: 84)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ThemePressStyle())
             VStack(alignment: .leading, spacing: 8) {
                 Text(displayName).font(Theme.font(.title3).bold()).foregroundColor(Theme.txt)
                 if let la = p?.lastaccess {
@@ -129,7 +129,7 @@ struct UserProfileView: View {
             .background(Theme.accent)
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ThemePressStyle())
     }
 
     // ---- stats ----
@@ -165,7 +165,7 @@ struct UserProfileView: View {
                         Rectangle().fill(tab == t ? Theme.accent : Color.clear).frame(height: 2)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ThemePressStyle())
             }
             Spacer()
         }

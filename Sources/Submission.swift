@@ -656,7 +656,7 @@ struct AttendanceView: View {
                         .background(Theme.accent)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ThemePressStyle())
                     .disabled(sending)
                 }
                 if submitLinks.count > 1 {
@@ -666,7 +666,7 @@ struct AttendanceView: View {
                             .frame(maxWidth: .infinity).padding(12)
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.accent))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ThemePressStyle())
                     .disabled(sending)
                 }
             }
@@ -1037,7 +1037,7 @@ struct AssignmentView: View {
 
     private func shareButton(_ f: FileRef) -> some View {
         Button { shareSubmitted(f) } label: { ShareButtonLabel(size: 36, tile: false) }
-            .buttonStyle(.plain)
+            .buttonStyle(ThemePressStyle())
             .accessibilityLabel("Share submitted files")
     }
 
@@ -1132,12 +1132,12 @@ struct AssignmentView: View {
                                 Spacer(minLength: 0)
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ThemePressStyle())
                     }
                 }
             }
             Button { showShare = true } label: { ShareButtonLabel() }
-                .buttonStyle(.plain)
+                .buttonStyle(ThemePressStyle())
                 .accessibilityLabel("Share files")
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -1295,7 +1295,7 @@ struct AssignmentView: View {
                         Spacer()
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ThemePressStyle())
                 shareButton(f)
             }
         }
@@ -1313,7 +1313,7 @@ struct AssignmentView: View {
                         Spacer()
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ThemePressStyle())
             } else {
                 HStack {
                     Image(systemName: "doc").foregroundColor(Theme.muted)
@@ -1558,7 +1558,7 @@ struct SharePickerSheet: View {
                 }
                 .padding(14).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ThemePressStyle())
             .glowCard()
 
             ScrollView {
@@ -1576,7 +1576,7 @@ struct SharePickerSheet: View {
                             .padding(14).contentShape(Rectangle())
                             .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ThemePressStyle())
                     }
                 }
                 .glowCard()

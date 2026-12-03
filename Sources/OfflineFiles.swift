@@ -446,7 +446,7 @@ struct OfflineFilesSection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ThemePressStyle())
         .disabled(!hasFiles)
     }
 }

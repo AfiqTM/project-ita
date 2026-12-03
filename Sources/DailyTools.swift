@@ -89,7 +89,7 @@ struct DailyToolsRow: View {
             ForEach(0..<DailyToolStore.slotCount, id: \.self) { i in
                 if let tool = store.slots[i] {
                     Button { ToolPresenter.shared.open(tool) } label: { DailyToolTile(tool: tool) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ThemePressStyle())
                         .contextMenu {
                             Button { picking = ToolSlot(id: i) } label: { Label("Change", systemImage: "arrow.triangle.2.circlepath") }
                             Button(role: .destructive) { withAnimation(.snappy) { store.set(nil, at: i) } } label: {
@@ -98,7 +98,7 @@ struct DailyToolsRow: View {
                         }
                 } else {
                     Button { picking = ToolSlot(id: i) } label: { emptyTile }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ThemePressStyle())
                 }
             }
         }
@@ -193,7 +193,7 @@ private struct DailyToolPicker: View {
                             .padding(14).contentShape(Rectangle())
                             .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ThemePressStyle())
                     }
                 }
                 .glowCard().padding(16)

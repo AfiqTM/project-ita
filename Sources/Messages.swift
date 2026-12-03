@@ -148,7 +148,7 @@ struct MessagesButton: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ThemePressStyle())
         .accessibilityLabel(store.unread > 0 ? "Messages, \(store.unread) unread" : "Messages")
         .task(id: uid) {
             while !Task.isCancelled {

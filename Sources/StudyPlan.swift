@@ -1304,7 +1304,7 @@ struct StudyPlanTrackerView: View {
                         .foregroundStyle(st == .complete ? Theme.onAccent : Theme.muted)
                 }
                 .padding(14).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(ThemePressStyle())
 
             if open {
                 ForEach(store.visible(s)) { c in
@@ -1336,7 +1336,7 @@ struct StudyPlanTrackerView: View {
             Button { store.toggle(c) } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle")
                     .font(.title3).foregroundStyle(done ? Theme.accent : Theme.muted)
-            }.buttonStyle(.plain)
+            }.buttonStyle(ThemePressStyle())
             VStack(alignment: .leading, spacing: 3) {
                 Text(el?.name ?? c.name).font(Theme.read(.subheadline)).foregroundStyle(Theme.txt)
                     .strikethrough(done, color: Theme.muted).opacity(done ? 0.6 : 1)
@@ -1378,7 +1378,7 @@ struct StudyPlanTrackerView: View {
                 Text(fmt(c.credits)).font(Theme.font(.subheadline.weight(.semibold))).foregroundStyle(Theme.txt)
             }
             .padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(ThemePressStyle())
     }
 
     private func fmt(_ v: Double) -> String { v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v) }
@@ -1449,6 +1449,6 @@ struct ConcentrationPickerView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14).glowCard()
-        }.buttonStyle(.plain)
+        }.buttonStyle(ThemePressStyle())
     }
 }

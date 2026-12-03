@@ -557,7 +557,7 @@ struct AutoAttendanceView: View {
                     }
                     .foregroundColor(Theme.accent).padding(14).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ThemePressStyle())
                 .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .top)
                 if showPast { ForEach(past) { c in row(c) } }
             }
@@ -595,7 +595,7 @@ struct AutoAttendanceView: View {
                     Image(systemName: c.enabled ? "checkmark.square.fill" : "square")
                         .font(.title3).foregroundColor(c.enabled ? Theme.accent : Theme.muted)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ThemePressStyle())
                 VStack(alignment: .leading, spacing: 3) {
                     Text(c.name).fontWeight(.semibold).foregroundColor(Theme.txt)
                     Text(subtitle(c)).font(Theme.font(.caption)).foregroundColor(Theme.muted)
@@ -655,7 +655,7 @@ struct AutoAttendanceView: View {
                 Button { m.shuffleWindow(c.id) } label: {
                     Image(systemName: "shuffle").foregroundColor(Theme.accent).padding(.leading, 6)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ThemePressStyle())
                 Spacer(minLength: 0)
             }
             Text("\(AutoAttParse.clock(w.0)) - \(AutoAttParse.clock(w.1))")

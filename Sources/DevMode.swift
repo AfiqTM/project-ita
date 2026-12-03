@@ -480,7 +480,7 @@ struct DevModeRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ThemePressStyle())
 
             Toggle("", isOn: $on).labelsHidden().tint(Theme.accent)
 
@@ -488,7 +488,7 @@ struct DevModeRow: View {
                 Image(systemName: "chevron.right").font(Theme.font(.caption).weight(.semibold)).foregroundColor(Theme.muted)
                     .padding(.vertical, 6).padding(.leading, 2)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ThemePressStyle())
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)

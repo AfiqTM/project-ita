@@ -375,7 +375,7 @@ struct CoursesView: View {
                         let starred = favOverride[c.id] ?? c.isfavourite ?? false
                         ZStack(alignment: .topTrailing) {
                             NavigationLink { CourseDetailView(course: c) } label: { CourseCard(course: c) }
-                                .buttonStyle(.plain)
+                                .buttonStyle(ThemePressStyle())
                             if filter == .hidden {
                                 Button { Task { await toggleHide(c) } } label: {
                                     Label("Show again", systemImage: "eye")
@@ -510,7 +510,7 @@ struct CoursesView: View {
                         .contentShape(Rectangle())
                         .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ThemePressStyle())
                 }
             }
             .glowCard()
@@ -870,8 +870,14 @@ struct AlertsView: View {
                     let hasLinks = preview.runs.contains { $0.link != nil }
                     let message = Text(preview).font(Theme.font(.caption)).foregroundColor(Theme.muted).lineLimit(copy.activities.isEmpty ? 3 : nil)
                     let card = VStack(alignment: .leading, spacing: 4) {
-                        Text(copy.title)
-                            .foregroundColor(Theme.txt).fontWeight(isRead(n) ? .regular : .semibold)
+                        HStack(alignment: .firstTextBaseline, spacing: 7) {
+                            if !isRead(n) {
+                                Circle().fill(Theme.accent).frame(width: 7, height: 7)
+                                    .accessibilityHidden(true)
+                            }
+                            Text(copy.title)
+                                .foregroundColor(Theme.txt).fontWeight(isRead(n) ? .regular : .semibold)
+                        }
                         if !hasLinks, !preview.characters.isEmpty { message }
                         Text(fmt(n.timecreated)).font(Theme.font(.caption2)).foregroundColor(Theme.muted)
                     }
@@ -891,21 +897,21 @@ struct AlertsView: View {
                             } label: {
                                 card.padding(14).contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(ThemePressStyle())
                         } else if let d = n.discussionId {
                             // Announcements / forum posts open inside the app, not the website
                             NavigationLink { PostsView(discussionId: d, title: copy.title) } label: { card }
-                                .buttonStyle(.plain)
+                                .buttonStyle(ThemePressStyle())
                                 .simultaneousGesture(TapGesture().onEnded { Task { await markRead(n) } })
                         } else if let cm = n.cmid {
                             // Announcements, assignments, pages...: opened with the app's own screens
                             NavigationLink { ModuleLoaderView(cmid: cm, url: n.contexturl.flatMap { URL(string: $0) },
                                                               title: n.subject ?? "Alert") } label: { card }
-                                .buttonStyle(.plain)
+                                .buttonStyle(ThemePressStyle())
                                 .simultaneousGesture(TapGesture().onEnded { Task { await markRead(n) } })
                         } else if let s = n.contexturl, let u = URL(string: s) {
                             NavigationLink { WebActivityView(url: u, title: n.subject ?? "Alert") } label: { card }
-                                .buttonStyle(.plain)
+                                .buttonStyle(ThemePressStyle())
                                 .simultaneousGesture(TapGesture().onEnded { Task { await markRead(n) } })
                         } else {
                             card.onTapGesture { Task { await markRead(n) } }
@@ -1042,7 +1048,7 @@ struct ProfileView: View {
                                    subtitle: shortName, subtitleLines: 2, showLine: false)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ThemePressStyle())
                 .glowCard()
 
                 // 2. Academic Tools
@@ -1082,7 +1088,7 @@ struct ProfileView: View {
                                    subtitle: "Academic calendar, weekly calendar, CS study plan", showLine: false)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ThemePressStyle())
                 .glowCard()
 
                 // 3. App Preferences
@@ -1105,7 +1111,7 @@ struct ProfileView: View {
                     if !ThemeStore.shared.theme.isNotebook { Rectangle().fill(Theme.line).frame(height: 1) }   // Offline support has its own line
                     SyncStatusRow()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(ThemePressStyle())
                 .glowCard()
 
                 // sign out, below everything else
@@ -1318,7 +1324,7 @@ struct FinalExamCalculator: View {
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(on ? Theme.accent : Theme.line, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ThemePressStyle())
     }
 
     private func inputRow(title: String, suffix: String, placeholder: String,
