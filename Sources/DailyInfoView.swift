@@ -727,7 +727,27 @@ struct CoursesPageSwipe: UIViewRepresentable {
             var ancestor = superview
             while let view = ancestor {
                 if let scroll = view as? UIScrollView {
-                    if pan.view !== scroll { scroll.addGestureRecognizer(pan) }
+                    if pan.view !== scroll {
+                        scroll.addGestureRecognizer(pan)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak scroll] in
+                            guard let self, let scroll, let window = self.window,
+                                  self.convert(self.bounds, to: window).midX > 0 else { return }
+                            var visible = scroll.convert(scroll.bounds, to: window)
+                            var parent = scroll.superview
+                            while let v = parent {
+                                if v.clipsToBounds { visible = visible.intersection(v.convert(v.bounds, to: window)) }
+                                parent = v.superview
+                            }
+                            let values: [String: CGFloat] = [
+                                "top": visible.minY, "bottom": visible.maxY, "height": window.bounds.height,
+                                "safeTop": window.safeAreaInsets.top, "safeBottom": window.safeAreaInsets.bottom,
+                                "contentTop": self.convert(self.bounds, to: window).minY
+                            ]
+                            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                                .appendingPathComponent("course-bounds.json")
+                            try? JSONEncoder().encode(values).write(to: url)
+                        }
+                    }
                     return
                 }
                 ancestor = view.superview

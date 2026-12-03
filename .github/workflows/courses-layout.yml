@@ -1,0 +1,38 @@
+name: Check Courses on iPhone
+on:
+  push:
+    branches: [codex/verify-courses-scroll-dec3]
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Boot an iPhone simulator
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for os,ds in sorted(json.load(sys.stdin)["devices"].items(),reverse=True) if "iOS" in os for d in ds if "iPhone" in d["name"]))')
+          echo "SIM=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+      - name: Build and exercise Courses
+        run: |
+          brew install xcodegen
+          xcodegen
+          xcrun simctl bootstatus "$SIM" -b
+          set -o pipefail
+          xcodebuild test -scheme CoursesRegression -destination "platform=iOS Simulator,id=$SIM" -parallel-testing-enabled NO -resultBundlePath Layout.xcresult CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E 'error:|warning:.*Courses|Test |failed|Executed|CoursesTests|Search field and window|Last course and tab bar'
+      - name: Verify the vertical viewport
+        if: always()
+        run: |
+          DATA=$(xcrun simctl get_app_container "$SIM" com.afiq.italeem data)
+          cp "$DATA/Documents/course-bounds.json" .
+          cat course-bounds.json
+          python3 -c 'import json; g=json.load(open("course-bounds.json")); assert g["top"] <= 1 and g["bottom"] >= g["height"]-1, g; assert abs(g["contentTop"]-g["safeTop"])<=2,g'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-layout-results
+          path: |
+            Layout.xcresult
+            course-bounds.json

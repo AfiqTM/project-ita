@@ -87,6 +87,17 @@ final class MoodleAPI {
     /// Every call goes through here: if the site says the token is no longer valid and login info is saved
     /// (Others > Saved login), it signs in again and repeats the call once.
     func raw(_ fn: String, _ params: [String: Any] = [:]) async throws -> Data {
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-layout-fixture") {
+            if fn == "core_course_get_enrolled_courses_by_timeline_classification" {
+                let courses: [[String: Any]] = (1...12).map {
+                    ["id": $0, "fullname": String(format: "Layout Course %02d", $0), "shortname": "BICS 1306", "progress": 64]
+                }
+                return try JSONSerialization.data(withJSONObject: ["courses": courses])
+            }
+            return Data("[]".utf8)
+        }
+        #endif
         let used = token
         do {
             return try await rawOnce(fn, params)

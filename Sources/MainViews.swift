@@ -175,7 +175,7 @@ struct RootView: View {
             await OfflineCache.paintFromCache { await assignments.load(uid: uid) }   // last download first, instantly
             await assignments.load(uid: uid)                                          // then the online version
         }
-        .task { await NotificationManager.shared.requestPermission() }
+
         // Offline support: download the lists in the background so they open with no internet
         .task(id: app.site?.userid) {
             if let uid = app.site?.userid { await OfflinePrefetch.run(uid: uid) }
@@ -366,7 +366,7 @@ struct CoursesView: View {
                 }
                 .animation(.easeInOut(duration: 0.25), value: daily.unseenCount > 0)
 
-                searchBar
+                searchBar.accessibilityIdentifier("layout.search")
                 suggestionList
 
                 filterBar
@@ -378,6 +378,7 @@ struct CoursesView: View {
                         let starred = favOverride[c.id] ?? c.isfavourite ?? false
                         ZStack(alignment: .topTrailing) {
                             NavigationLink { CourseDetailView(course: c) } label: { CourseCard(course: c) }
+                                .accessibilityIdentifier("layout.card.\(c.id)")
                                 .buttonStyle(.plain)
                             if filter == .hidden {
                                 Button { Task { await toggleHide(c) } } label: {

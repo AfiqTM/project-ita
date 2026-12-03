@@ -72,3 +72,23 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.afiq.italeem.AttendanceWidget
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
+
+  CoursesRegressionTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [LayoutTests]
+    dependencies:
+      - target: iTaleem
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.afiq.layouttests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: iTaleem
+schemes:
+  CoursesRegression:
+    build:
+      targets:
+        iTaleem: all
+    test:
+      targets:
+        - CoursesRegressionTests

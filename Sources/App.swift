@@ -56,6 +56,13 @@ final class AppState: ObservableObject {
     @Published var site: SiteInfo?
 
     init() {
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-layout-fixture") {
+            site = SiteInfo(userid: 123, fullname: "Muhammad Afiq Example", userpictureurl: nil, sitename: nil)
+            loggedIn = true
+            return
+        }
+        #endif
         if let s = Keychain.load() {
             MoodleAPI.shared.token = s.token
             MoodleAPI.shared.privateToken = s.privateToken
