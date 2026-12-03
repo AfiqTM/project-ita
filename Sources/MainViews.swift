@@ -427,7 +427,7 @@ struct CoursesView: View {
         }
         .noTopEdgeEffect()
         .noBottomEdgeEffect()
-        .background(Theme.bg.ignoresSafeArea())
+        .background { if pageSwipe == nil { Theme.bg.ignoresSafeArea() } }
         .toolbar(.hidden, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
         .navigationDestination(isPresented: Binding(get: { openCourse != nil },

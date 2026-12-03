@@ -42,23 +42,19 @@ struct CoursesHome: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var page = 1            // 0 = Noticeboard (left), 1 = My courses (right, home)
 
-    @State private var dragFraction: CGFloat = 0
+    @StateObject private var pager = CoursesPager()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var position: CGFloat { min(1, max(0, CGFloat(page) - dragFraction)) }
-
-    private var pageSwipe: CoursesPageSwipe {
-        CoursesPageSwipe(page: page, changed: { dragFraction = $0 }, ended: { distance, speed in
-            let projected = CGFloat(page) - distance - speed * 0.18
+    private func pageSwipe(for index: Int) -> CoursesPageSwipe {
+        CoursesPageSwipe(pager: pager, index: index, activePage: page, ended: { speed in
+            let projected = pager.position - speed * 0.18
             settle(on: projected < 0.5 ? 0 : 1)
-        })
+        }, cancelled: { settle(on: page) })
     }
 
     private func settle(on target: Int) {
-        withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 1)) {
-            page = target
-            dragFraction = 0
-        }
+        pager.settle(to: target, animated: !reduceMotion)
+        page = target
     }
 
     private let tabBarClearance: CGFloat = 96
@@ -95,18 +91,17 @@ struct CoursesHome: View {
             } else {
                 // Both vertical scroll views inherit the same safe area as the other root tabs.
                 // Only their horizontal positions change when swiping to the Noticeboard.
-                CoursesPageTransition(position: position) { progress in
-                    DailyInfoView(pageSwipe: pageSwipe)
-                        .modifier(CoursePageOffset(fraction: -progress))
+                ZStack {
+                    DailyInfoView(pageSwipe: pageSwipe(for: 0))
                         .allowsHitTesting(page == 0)
                         .accessibilityHidden(page != 0)
                         .accessibilityAction(named: "Show courses") { settle(on: 1) }
-                    CoursesView(pageSwipe: pageSwipe)
-                        .modifier(CoursePageOffset(fraction: 1 - progress))
+                    CoursesView(pageSwipe: pageSwipe(for: 1))
                         .allowsHitTesting(page == 1)
                         .accessibilityHidden(page != 1)
                         .accessibilityAction(named: "Show Noticeboard") { settle(on: 0) }
                 }
+                .background(TabBarFollower(pager: pager))
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -237,7 +232,7 @@ struct DailyInfoView: View {
             // every add / remove / restore / filter change moves the list the same way, whoever made the change
             .animation(.easeInOut(duration: 0.35), value: visible.map(\.id))
         }
-        .background(Theme.bg.ignoresSafeArea())
+        .background { if pageSwipe == nil { Theme.bg.ignoresSafeArea() } }
         .noBottomEdgeEffect()
         .refreshable { await store.scan(courses: catalog.coursesWithPast, force: true) }
         .sheet(isPresented: $showAdd) { DailyEditSheet() }
@@ -676,34 +671,83 @@ struct DailyEditSheet: View {
 }
 
 
-// Drive the pages and the UIKit tab bar from the same interpolated position,
-// including the frames after the finger lifts.
-private struct CoursesPageTransition<Pages: View>: View, Animatable {
-    var position: CGFloat
-    @ViewBuilder let pages: (CGFloat) -> Pages
+// Keep swipe progress in UIKit so each frame only moves the two scroll views
+// and updates the tab bar. SwiftUI receives the selected page once per swipe.
+@MainActor
+final class CoursesPager: NSObject, ObservableObject {
+    private weak var noticeboard: UIScrollView?
+    private weak var courses: UIScrollView?
+    fileprivate weak var tabBar: TabBarFollower.ProbeView?
+    private var animator: CADisplayLink?
+    private var startTime: CFTimeInterval?
+    private var startPosition: CGFloat = 1
+    private var targetPage = 1
+    private var dragStart: CGFloat = 1
+    private(set) var position: CGFloat = 1
 
-    var animatableData: CGFloat {
-        get { position }
-        set { position = newValue }
+    func attach(_ scroll: UIScrollView, index: Int) {
+        if index == 0 { noticeboard = scroll } else { courses = scroll }
+        place(scroll, at: index)
     }
 
-    var body: some View {
-        let progress = min(1, max(0, position))
-        ZStack { pages(progress) }
-            .background(TabBarFollower(progress: progress))
-            .animation(nil, value: progress)
+    func beginDrag() {
+        stopAnimation()
+        dragStart = position
     }
-}
 
-// Moves a page by a fraction of its own width without introducing a clipping viewport.
-private struct CoursePageOffset: GeometryEffect {
-    var fraction: CGFloat
-    var animatableData: CGFloat {
-        get { fraction }
-        set { fraction = newValue }
+    func drag(by distance: CGFloat) {
+        position = min(1, max(0, dragStart - distance))
+        updateViews()
     }
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(translationX: size.width * fraction, y: 0))
+
+    func settle(to page: Int, animated: Bool) {
+        stopAnimation()
+        targetPage = page
+        guard animated, abs(position - CGFloat(page)) > 0.001 else {
+            position = CGFloat(page)
+            updateViews()
+            return
+        }
+        startPosition = position
+        let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        animator = link
+        link.add(to: .main, forMode: .common)
+    }
+
+    func finishTransition() {
+        stopAnimation()
+        position = CGFloat(targetPage)
+        updateViews()
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        let start = startTime ?? link.timestamp
+        startTime = start
+        let elapsed = link.targetTimestamp - start
+        let duration = 0.20 + 0.14 * abs(Double(targetPage) - Double(startPosition))
+        let remaining = max(0, 1 - elapsed / duration)
+        let progress = CGFloat(1 - remaining * remaining * remaining)
+        position = startPosition + (CGFloat(targetPage) - startPosition) * progress
+        if remaining == 0 { finishTransition() } else { updateViews() }
+    }
+
+    private func stopAnimation() {
+        animator?.invalidate()
+        animator = nil
+        startTime = nil
+    }
+
+    private func place(_ scroll: UIScrollView, at index: Int) {
+        let x = (CGFloat(index) - position) * scroll.bounds.width
+        scroll.transform = CGAffineTransform(translationX: x, y: 0)
+    }
+
+    private func updateViews() {
+        UIView.performWithoutAnimation {
+            if let noticeboard { place(noticeboard, at: 0) }
+            if let courses { place(courses, at: 1) }
+            tabBar?.follow(progress: position)
+        }
     }
 }
 
@@ -711,9 +755,11 @@ private struct CoursePageOffset: GeometryEffect {
 // can turn it. Vertical scrolling, pull to refresh and horizontal filter strips
 // keep their own gestures.
 struct CoursesPageSwipe: UIViewRepresentable {
-    let page: Int
-    let changed: (CGFloat) -> Void
-    let ended: (CGFloat, CGFloat) -> Void
+    let pager: CoursesPager
+    let index: Int
+    let activePage: Int
+    let ended: (CGFloat) -> Void
+    let cancelled: () -> Void
 
     func makeUIView(context: Context) -> Probe {
         let view = Probe()
@@ -739,12 +785,19 @@ struct CoursesPageSwipe: UIViewRepresentable {
             super.didMoveToWindow()
             if window == nil { detach() } else { attach() }
         }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            attach()
+        }
+
         func attach() {
-            guard window != nil else { return }
+            guard window != nil, let swipe else { return }
             var ancestor = superview
             while let view = ancestor {
                 if let scroll = view as? UIScrollView {
                     if pan.view !== scroll { scroll.addGestureRecognizer(pan) }
+                    swipe.pager.attach(scroll, index: swipe.index)
                     return
                 }
                 ancestor = view.superview
@@ -754,8 +807,8 @@ struct CoursesPageSwipe: UIViewRepresentable {
 
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             let speed = pan.velocity(in: pan.view)
-            guard let swipe, abs(speed.x) > abs(speed.y) else { return false }
-            return swipe.page == 1 ? speed.x > 0 : speed.x < 0
+            guard let swipe, swipe.index == swipe.activePage, abs(speed.x) > abs(speed.y) else { return false }
+            return swipe.activePage == 1 ? speed.x > 0 : speed.x < 0
         }
         func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             var child = touch.view
@@ -771,21 +824,27 @@ struct CoursesPageSwipe: UIViewRepresentable {
             other === (pan.view as? UIScrollView)?.panGestureRecognizer
         }
         @objc private func handle(_ g: UIPanGestureRecognizer) {
-            guard let view = g.view, view.bounds.width > 0 else { return }
+            guard let swipe, let view = g.view, view.bounds.width > 0 else { return }
             // Window coordinates stay fixed while the page slides under the finger.
             let distance = g.translation(in: window).x / view.bounds.width
             switch g.state {
-            case .began, .changed: swipe?.changed(distance)
-            case .ended: swipe?.ended(distance, g.velocity(in: window).x / view.bounds.width)
-            case .cancelled, .failed: swipe?.ended(0, 0)
+            case .began:
+                swipe.pager.beginDrag()
+                swipe.pager.drag(by: distance)
+            case .changed:
+                swipe.pager.drag(by: distance)
+            case .ended:
+                swipe.pager.drag(by: distance)
+                swipe.ended(g.velocity(in: window).x / view.bounds.width)
+            case .cancelled, .failed: swipe.cancelled()
             default: break
             }
         }
     }
 }
 
-private struct TabBarFollower: UIViewRepresentable {
-    let progress: CGFloat
+fileprivate struct TabBarFollower: UIViewRepresentable {
+    let pager: CoursesPager
 
     func makeUIView(context: Context) -> ProbeView {
         let v = ProbeView()
@@ -793,17 +852,30 @@ private struct TabBarFollower: UIViewRepresentable {
         return v
     }
     func updateUIView(_ view: ProbeView, context: Context) {
-        view.progress = progress
-        view.follow()
+        view.pager = pager
+        view.attach()
     }
 
     final class ProbeView: UIView {
-        var progress: CGFloat = 1
+        weak var pager: CoursesPager?
         private weak var bar: UITabBar?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window == nil { restoreBar(); bar = nil } else { follow() }
+            if window == nil {
+                if pager?.tabBar === self { pager?.tabBar = nil }
+                pager?.finishTransition()
+                restoreBar()
+                bar = nil
+            } else {
+                attach()
+            }
+        }
+
+        func attach() {
+            guard window != nil, let pager else { return }
+            pager.tabBar = self
+            follow(progress: pager.position)
         }
 
         private func findTabBar() -> UITabBar? {
@@ -819,7 +891,7 @@ private struct TabBarFollower: UIViewRepresentable {
         /// dropped by the system part-way through, so the bar looked like it vanished at about half. Instead the bar stays at
         /// alpha 1 and a veil in the page's background colour is laid over it and faded IN in a straight line: 0 = bar fully
         /// visible, 1 = bar fully covered. It is covered completely exactly when the Daily page has fully arrived.
-        func follow() {
+        func follow(progress: CGFloat) {
             guard window != nil else { return }
             if bar == nil { bar = findTabBar() }
             guard let bar, let host = bar.superview else { return }
@@ -839,15 +911,17 @@ private struct TabBarFollower: UIViewRepresentable {
                 bar.alpha = 1
                 bar.isUserInteractionEnabled = false
                 let v = veil ?? makeVeil()
-                if v.superview !== host { host.insertSubview(v, aboveSubview: bar) } else { host.bringSubviewToFront(v) }
-                // cover only the bar's own pill (the union of its visible parts), not the strip down to the screen edge
-                let parts = bar.subviews.filter { !$0.isHidden && $0.frame.width > 1 && $0.frame.height > 1 }
-                let pill = parts.reduce(CGRect.null) { $0.union($1.frame) }
-                let area = pill.isNull ? bar.bounds : pill
-                v.frame = bar.convert(area, to: host).insetBy(dx: -1, dy: -1)
-                v.layer.cornerRadius = v.frame.height / 2
-                v.layer.masksToBounds = true
-                v.backgroundColor = UIColor(Theme.bg)
+                if v.superview !== host {
+                    // Cover only the floating bar. Its geometry stays fixed during the swipe.
+                    let parts = bar.subviews.filter { !$0.isHidden && $0.frame.width > 1 && $0.frame.height > 1 }
+                    let pill = parts.reduce(CGRect.null) { $0.union($1.frame) }
+                    let area = pill.isNull ? bar.bounds : pill
+                    v.frame = bar.convert(area, to: host).insetBy(dx: -1, dy: -1)
+                    v.layer.cornerRadius = v.frame.height / 2
+                    v.layer.masksToBounds = true
+                    v.backgroundColor = UIColor(Theme.bg)
+                    host.insertSubview(v, aboveSubview: bar)
+                }
                 v.alpha = 1 - p
             }
         }
