@@ -17,7 +17,7 @@ struct iTaleemApp: App {
     @StateObject private var sync = SyncManager()
     @ObservedObject private var themes = ThemeStore.shared   // chosen look (Others > Themes)
     @Environment(\.scenePhase) private var scenePhase
-    init() { PixelFont.register(); WesternFont.register(); RocksFont.register(); JakartaFont.register(); BicsDisplayFont.register(); Theme.applyAppearance(); NotificationManager.shared.setup(); OfflineNet.shared.start() }
+    init() { PixelFont.register(); WesternFont.register(); RocksFont.register(); JakartaFont.register(); GoogleSansFont.register(); BicsDisplayFont.register(); Theme.applyAppearance(); NotificationManager.shared.setup(); OfflineNet.shared.start() }
 
     var body: some Scene {
         WindowGroup {
@@ -40,7 +40,7 @@ struct iTaleemApp: App {
             }
             .onChange(of: scenePhase) { phase in if phase == .active { sync.syncNow(); AppIcon.syncWithTheme() } }
             .modifier(ThemeFont(mono: themes.theme.mono))
-            .environment(\.font, (themes.theme.westernHeadings || themes.theme.usesJakarta) ? Theme.font(.body) : nil)
+            .environment(\.font, (themes.theme.westernHeadings || themes.theme.interfaceFonts != nil) ? Theme.font(.body) : nil)
             .preferredColorScheme(themes.theme.scheme)
             .tint(Theme.accent)
             .background(Theme.bg.ignoresSafeArea())

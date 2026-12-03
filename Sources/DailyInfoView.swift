@@ -61,53 +61,32 @@ struct CoursesHome: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let top = windowTopInset > 0 ? windowTopInset : geo.safeAreaInsets.top
+        Group {
             if ThemeStore.shared.theme == .cards {
-                // Cards theme: no Noticeboard page, so a right swipe belongs to the deck
-                CoursesView()
-                    .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: top) }
-                    .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarClearance) }
-                    .ignoresSafeArea(.container, edges: [.top, .bottom])
-                    .frame(width: geo.size.width, height: max(geo.size.height, windowHeight), alignment: .top)
-                    .toolbar(.hidden, for: .navigationBar)
-                    .background(Theme.bg.ignoresSafeArea())
+                // Cards theme: a right swipe belongs to the deck.
+                GeometryReader { geo in
+                    let top = windowTopInset > 0 ? windowTopInset : geo.safeAreaInsets.top
+                    CoursesView()
+                        .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: top) }
+                        .safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabBarClearance) }
+                        .ignoresSafeArea(.container, edges: [.top, .bottom])
+                        .frame(width: geo.size.width, height: max(geo.size.height, windowHeight), alignment: .top)
+                }
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
             } else {
-            TabView(selection: $page) {
-                DailyInfoView()
-                    .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: top) }
-                    .ignoresSafeArea(.container, edges: [.top, .bottom])
-                    // the tab bar follows the swipe (see TabBarFollower), so it fades together with the pages
-                    .background(TabBarFollower())
-                    .tag(0)
-                CoursesView(topClearance: top, bottomClearance: tabBarClearance)
-                    .ignoresSafeArea(.container, edges: [.top, .bottom])
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .tag(1)
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            .noBottomEdgeEffect()
-            .ignoresSafeArea(.container, edges: [.top, .bottom])
-            // pinned to the full screen so the pages never change size. Never shorter than the window itself: a pager a few points
-            // short left a strip of plain background under the tab bar (the pages stopped above the bottom edge of the screen)
-            .frame(width: geo.size.width, height: max(geo.size.height, windowHeight), alignment: .top)
-            // Apply hidden toolbars to the ROOT container to prevent SwiftUI transition ghosting
-            .toolbar(.hidden, for: .navigationBar)
-            // The tab bar fades away on Noticeboard and comes back on My courses, in step with the finger (TabBarFollower).
-            // Only its opacity changes: hiding it through .toolbar(.hidden, for: .tabBar) re-laid out the safe areas under the
-            // pages (the page jumped), and moving it with a transform made it jump up before it faded (UIKit sets the bar's
-            // frame on every layout pass, which is undefined while a transform is set). A fade touches neither.
-            .background(Theme.bg.ignoresSafeArea())
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [Theme.bg.opacity(0.92), Theme.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: top + 8)
-                    .ignoresSafeArea(.container, edges: .top)
-                    .allowsHitTesting(false)
-            }
+                TabView(selection: $page) {
+                    DailyInfoView()
+                        // Fading the bar keeps the pager's safe area stable while swiping.
+                        .background(TabBarFollower())
+                        .tag(0)
+                    CoursesView()
+                        .tag(1)
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
-        // the container itself no longer follows the safe area, so its size stays the same when the tab bar hides / shows
-        .ignoresSafeArea(.container, edges: [.top, .bottom])
+        .toolbar(.hidden, for: .navigationBar)
+        .background(Theme.bg.ignoresSafeArea())
         .onChange(of: page) { new in
             guard new == 1 else { return }
             Task { @MainActor in

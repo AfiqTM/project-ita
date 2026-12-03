@@ -111,9 +111,9 @@ enum Theme {
     /// sub-titles (largeTitle ... subheadline) and Zilla Slab for running text (body, footnote, caption).
     /// (`.weight()` and `.bold()` can still be chained on the result; the fonts have one weight here.)
     static func font(_ style: Font) -> Font {
-        if ThemeStore.shared.theme.usesJakarta, JakartaFont.available,
+        if let fonts = ThemeStore.shared.theme.interfaceFonts,
            let m = styleSizes.first(where: { $0.0 == style }) {
-            return .custom(m.3 || m.2 == .headline ? JakartaFont.bold : JakartaFont.medium, size: m.1, relativeTo: m.2)
+            return .custom(m.3 || m.2 == .headline ? fonts.bold : fonts.medium, size: m.1, relativeTo: m.2)
         }
         guard ThemeStore.shared.theme.westernHeadings,
               let m = styleSizes.first(where: { $0.0 == style }) else { return style }
@@ -130,9 +130,9 @@ enum Theme {
     /// Like `font`, but always the readable body font in Red Dead Redemption 2, even for the title/sub-title styles:
     /// for longer text that happens to be set in a sub-title size (descriptions, previews, page text).
     static func read(_ style: Font, bold: Bool = false) -> Font {
-        if ThemeStore.shared.theme.usesJakarta, JakartaFont.available,
+        if let fonts = ThemeStore.shared.theme.interfaceFonts,
            let m = styleSizes.first(where: { $0.0 == style }) {
-            return .custom(bold ? JakartaFont.bold : JakartaFont.medium, size: m.1, relativeTo: m.2)
+            return .custom(bold ? fonts.bold : fonts.medium, size: m.1, relativeTo: m.2)
         }
         let f = Face.body
         guard ThemeStore.shared.theme.westernHeadings, f.available,
@@ -177,9 +177,9 @@ enum Theme {
                 if let f = UIFont(name: PixelFont.bold, size: 28) { large[.font] = f }
             }
         }
-        if theme.usesJakarta, JakartaFont.available {
-            if let f = UIFont(name: JakartaFont.bold, size: 17) { title[.font] = f }
-            if let f = UIFont(name: JakartaFont.extraBold, size: 34) { large[.font] = f }
+        if let fonts = theme.interfaceFonts {
+            if let f = UIFont(name: fonts.bold, size: 17) { title[.font] = f }
+            if let f = UIFont(name: fonts.largeTitle, size: 34) { large[.font] = f }
         }
         if theme.westernHeadings {
             // the game's lettering, a little bigger than the system sizes (17 / 34) since the letters are narrow
@@ -217,8 +217,8 @@ enum Theme {
                 item.normal.titleTextAttributes = [.font: f, .foregroundColor: UIColor(hex: p.muted)]
                 item.selected.titleTextAttributes = [.font: f, .foregroundColor: uiAccent]
             } else if theme.isDefault,
-                      let normal = UIFont(name: JakartaFont.medium, size: 10),
-                      let selected = UIFont(name: JakartaFont.bold, size: 10) {
+                      let normal = UIFont(name: GoogleSansFont.medium, size: 10),
+                      let selected = UIFont(name: GoogleSansFont.bold, size: 10) {
                 item.normal.titleTextAttributes = [.font: normal, .foregroundColor: UIColor(hex: p.muted)]
                 item.selected.titleTextAttributes = [.font: selected, .foregroundColor: uiAccent]
             }
@@ -244,9 +244,9 @@ enum Theme {
             seg.setTitleTextAttributes([.font: f], for: .selected)
             barButton.setTitleTextAttributes([.font: f], for: .normal)
             barButton.setTitleTextAttributes([.font: f], for: .highlighted)
-        } else if theme.isDefault, let f = UIFont(name: JakartaFont.medium, size: 13),
-                  let bold = UIFont(name: JakartaFont.bold, size: 13),
-                  let bar = UIFont(name: JakartaFont.medium, size: 17) {
+        } else if theme.isDefault, let f = UIFont(name: GoogleSansFont.medium, size: 13),
+                  let bold = UIFont(name: GoogleSansFont.bold, size: 13),
+                  let bar = UIFont(name: GoogleSansFont.medium, size: 17) {
             seg.setTitleTextAttributes([.font: f], for: .normal)
             seg.setTitleTextAttributes([.font: bold], for: .selected)
             barButton.setTitleTextAttributes([.font: bar], for: .normal)

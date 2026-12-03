@@ -264,16 +264,6 @@ enum CourseFilter: String, CaseIterable, Identifiable {
     }
 }
 
-private extension View {
-    @ViewBuilder func unclippedCourseScroll() -> some View {
-        if #available(iOS 17.0, *) {
-            scrollClipDisabled()
-        } else {
-            self
-        }
-    }
-}
-
 struct CoursesView: View {
     @EnvironmentObject var app: AppState
     @ObservedObject private var daily = DailyInfoStore.shared
@@ -286,14 +276,6 @@ struct CoursesView: View {
     @State private var allCourses: [Course] = []     // every enrolled course, used for search suggestions
     @State private var openCourse: Course?
     @FocusState private var searchFocused: Bool
-
-    private let topClearance: CGFloat
-    private let bottomClearance: CGFloat
-
-    init(topClearance: CGFloat = 0, bottomClearance: CGFloat = 0) {
-        self.topClearance = topClearance
-        self.bottomClearance = bottomClearance
-    }
 
     // ---- search ----
 
@@ -379,6 +361,7 @@ struct CoursesView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.25), value: daily.unseenCount > 0)
+                .id("coursesTop")
 
                 searchBar
                 suggestionList
@@ -434,16 +417,9 @@ struct CoursesView: View {
                 if loading { ProgressView().tint(Theme.accent).frame(maxWidth: .infinity) }
             }
             .padding(16)
-            // Keep the first and last rows clear of the bars inside the scrollable content.
-            .padding(.top, topClearance)
-            .padding(.bottom, bottomClearance)
-            .id("coursesTop")
         }
-        .unclippedCourseScroll()
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .noTopEdgeEffect()
-        .noBottomEdgeEffect()   // iOS 26: no dark band along the bottom edge under the floating tab bar
         .scrollDismissesKeyboard(.interactively)
         .navigationDestination(isPresented: Binding(get: { openCourse != nil },
                                                     set: { if !$0 { openCourse = nil } })) {
