@@ -42,6 +42,26 @@ struct CoursesHome: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var page = 1            // 0 = Noticeboard (left), 1 = My courses (right, home)
 
+    @State private var dragFraction: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var position: CGFloat { min(1, max(0, CGFloat(page) - dragFraction)) }
+
+    private var pageSwipe: CoursesPageSwipe {
+        CoursesPageSwipe(page: page, changed: { dragFraction = $0 }, ended: { distance, speed in
+            let projected = distance + speed * 0.18
+            let target = CGFloat(page) - projected
+            settle(on: target < 0.5 ? 0 : 1)
+        })
+    }
+
+    private func settle(on target: Int) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.24)) {
+            page = target
+            dragFraction = 0
+        }
+    }
+
     private let tabBarClearance: CGFloat = 96
 
     private var windowHeight: CGFloat {
@@ -74,22 +94,21 @@ struct CoursesHome: View {
                 }
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
             } else {
-                GeometryReader { viewport in
-                    // The pager can draw behind the bars. Apply the parent's safe area
-                    // once inside each page so scrolling and resting use different bounds.
-                    TabView(selection: $page) {
-                        DailyInfoView()
-                            .safeAreaInset(edge: .top, spacing: 0) {
-                                Color.clear.frame(height: viewport.safeAreaInsets.top)
-                            }
-                            .background(TabBarFollower())
-                            .tag(0)
-                        CoursesView(contentInsets: viewport.safeAreaInsets)
-                            .tag(1)
-                    }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    .ignoresSafeArea(.container, edges: .vertical)
+                // Both vertical scroll views inherit the same safe area as the other root tabs.
+                // Only their horizontal positions change when swiping to the Noticeboard.
+                ZStack {
+                    DailyInfoView(pageSwipe: pageSwipe)
+                        .modifier(CoursePageOffset(fraction: -position))
+                        .allowsHitTesting(page == 0)
+                        .accessibilityHidden(page != 0)
+                        .accessibilityAction(named: "Show courses") { settle(on: 1) }
+                    CoursesView(pageSwipe: pageSwipe)
+                        .modifier(CoursePageOffset(fraction: 1 - position))
+                        .allowsHitTesting(page == 1)
+                        .accessibilityHidden(page != 1)
+                        .accessibilityAction(named: "Show Noticeboard") { settle(on: 0) }
                 }
+                .background(TabBarFollower(progress: position))
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -128,6 +147,7 @@ extension View {
 // MARK: - Noticeboard screen
 
 struct DailyInfoView: View {
+    var pageSwipe: CoursesPageSwipe? = nil
     @EnvironmentObject var catalog: CourseCatalog
     @EnvironmentObject var app: AppState
     @AppStorage(DevMode.key) private var devOn = false
@@ -215,6 +235,7 @@ struct DailyInfoView: View {
                 Spacer(minLength: 110)
             }
             .padding(16)
+            .background(pageSwipe)
             // every add / remove / restore / filter change moves the list the same way, whoever made the change
             .animation(.easeInOut(duration: 0.35), value: visible.map(\.id))
         }
@@ -657,85 +678,118 @@ struct DailyEditSheet: View {
 }
 
 
-extension Notification.Name {
-    /// Posted when a screen is about to be pushed from the Noticeboard (a tool tile was tapped)
-    static let noticeBoardPushing = Notification.Name("noticeBoardPushing")
+// Moves a page by a fraction of its own width without introducing a clipping viewport.
+private struct CoursePageOffset: GeometryEffect {
+    var fraction: CGFloat
+    var animatableData: CGFloat {
+        get { fraction }
+        set { fraction = newValue }
+    }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: size.width * fraction, y: 0))
+    }
 }
 
-// MARK: - Fade the tab bar with the swipe, without touching the layout
+// Attach to the page's vertical scroll view so only swipes that start on this page
+// can turn it. Vertical scrolling, pull to refresh and horizontal filter strips
+// keep their own gestures.
+struct CoursesPageSwipe: UIViewRepresentable {
+    let page: Int
+    let changed: (CGFloat) -> Void
+    let ended: (CGFloat, CGFloat) -> Void
 
-/// Put it as a .background of the Noticeboard page inside the pager. It watches where that page really is on screen and
-/// fades the tab bar from it on every frame of the swipe: fully there on My courses, gone on Noticeboard, and anything in
-/// between while the finger (or the settling animation) moves the pages. Before, the bar faded on a timer once the pages had
-/// stopped, which looked like a pop after the slide. No frame, transform or safe area of the bar is changed.
-struct TabBarFollower: UIViewRepresentable {
-    func makeUIView(context: Context) -> ProbeView {
-        let v = ProbeView()
-        v.isUserInteractionEnabled = false
-        v.backgroundColor = .clear
-        return v
+    func makeUIView(context: Context) -> Probe {
+        let view = Probe()
+        view.isUserInteractionEnabled = false
+        return view
     }
+    func updateUIView(_ view: Probe, context: Context) {
+        view.swipe = self
+        view.attach()
+    }
+    static func dismantleUIView(_ view: Probe, coordinator: ()) { view.detach() }
 
-    func updateUIView(_ v: ProbeView, context: Context) { v.attachIfNeeded() }
-
-    final class ProbeView: UIView {
-        private var observation: NSKeyValueObservation?
-        private weak var scroll: UIScrollView?
-        private weak var bar: UITabBar?
-
-        /// A tool was tapped and its screen is about to slide in. The page only leaves the window when that slide is over,
-        /// so waiting for that (below) showed the bar late, after the new screen had already arrived. Show it now and stop
-        /// following the page until it is back.
-        private var pushObserver: NSObjectProtocol?
-        private var suspended = false
-
-        private func showBarForPush() {
-            suspended = true
-            stopLink()
-            removeVeil()
-            guard let bar else { return }
-            bar.isUserInteractionEnabled = true
-            // at once, and sent to the screen now: the tool's screen is built right after this on the same thread, and a
-            // change that waits for the end of that work (or an animation that needs frames during it) shows up late
-            bar.layer.removeAllAnimations()
-            bar.alpha = 1
-            CATransaction.flush()
-        }
+    final class Probe: UIView, UIGestureRecognizerDelegate {
+        var swipe: CoursesPageSwipe?
+        private lazy var pan: UIPanGestureRecognizer = {
+            let g = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            g.delegate = self
+            g.maximumNumberOfTouches = 1
+            return g
+        }()
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window == nil {
-                // another tab or a pushed screen: the bar must be normal there
-                observation = nil
-                scroll = nil
-                stopLink()
-                restoreBar()
-                if let o = pushObserver { NotificationCenter.default.removeObserver(o); pushObserver = nil }
-            } else {
-                suspended = false
-                if pushObserver == nil {
-                    pushObserver = NotificationCenter.default.addObserver(forName: .noticeBoardPushing, object: nil, queue: .main) { [weak self] _ in
-                        self?.showBarForPush()
-                    }
+            if window == nil { detach() } else { attach() }
+        }
+        func attach() {
+            guard window != nil else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let scroll = view as? UIScrollView {
+                    if pan.view !== scroll { scroll.addGestureRecognizer(pan) }
+                    return
                 }
-                attachIfNeeded()
-                // the pager may not be in place yet during the first layout pass
-                DispatchQueue.main.async { [weak self] in self?.attachIfNeeded() }
+                ancestor = view.superview
             }
         }
+        func detach() { pan.view?.removeGestureRecognizer(pan) }
 
-        func attachIfNeeded() {
-            guard window != nil else { return }
-            if bar == nil { bar = findTabBar() }
-            guard observation == nil || scroll == nil else { return }
-            var view: UIView? = superview
-            while let v = view, !((v as? UIScrollView)?.isPagingEnabled ?? false) { view = v.superview }
-            guard let sv = view as? UIScrollView else { return }
-            scroll = sv
-            observation = sv.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
-                self?.follow()
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            let speed = pan.velocity(in: pan.view)
+            guard let swipe, abs(speed.x) > abs(speed.y) else { return false }
+            return swipe.page == 1 ? speed.x > 0 : speed.x < 0
+        }
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            var child = touch.view
+            while let view = child, view !== pan.view {
+                if let scroll = view as? UIScrollView,
+                   scroll.alwaysBounceHorizontal || scroll.contentSize.width > scroll.bounds.width + 1 { return false }
+                child = view.superview
             }
-            follow()
+            return true
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other === (pan.view as? UIScrollView)?.panGestureRecognizer
+        }
+        @objc private func handle(_ g: UIPanGestureRecognizer) {
+            guard let view = g.view, view.bounds.width > 0 else { return }
+            // Window coordinates stay fixed while the page slides under the finger.
+            let distance = g.translation(in: window).x / view.bounds.width
+            switch g.state {
+            case .began, .changed: swipe?.changed(distance)
+            case .ended: swipe?.ended(distance, g.velocity(in: window).x / view.bounds.width)
+            case .cancelled, .failed: swipe?.ended(0, 0)
+            default: break
+            }
+        }
+    }
+}
+
+private struct TabBarFollower: UIViewRepresentable, Animatable {
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+    func makeUIView(context: Context) -> ProbeView {
+        let v = ProbeView()
+        v.isUserInteractionEnabled = false
+        return v
+    }
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.progress = progress
+        view.follow()
+    }
+
+    final class ProbeView: UIView {
+        var progress: CGFloat = 1
+        private weak var bar: UITabBar?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { restoreBar(); bar = nil } else { follow() }
         }
 
         private func findTabBar() -> UITabBar? {
@@ -747,39 +801,27 @@ struct TabBarFollower: UIViewRepresentable {
             return nil
         }
 
-        /// 0 = Noticeboard is on screen, 1 = My courses is. Measured on the page itself (like CoursePagerProbe), because the
-        /// pager's contentOffset is re-centred now and then and can't be trusted as a position.
-        ///
         /// The bar's own alpha is NOT used: the system tab bar is a glass material, and when its alpha drops the glass is
         /// dropped by the system part-way through, so the bar looked like it vanished at about half. Instead the bar stays at
         /// alpha 1 and a veil in the page's background colour is laid over it and faded IN in a straight line: 0 = bar fully
         /// visible, 1 = bar fully covered. It is covered completely exactly when the Daily page has fully arrived.
-        private func follow() {
-            guard !suspended, window != nil, let bar, let host = bar.superview else { return }
-            let w = window?.bounds.width ?? bounds.width
-            guard w > 0 else { return }
-            let x = convert(bounds, to: nil).minX            // 0 when Noticeboard fills the screen, -w when it is fully left
-            let p = min(max(-x / w, 0), 1)                   // 0 = Daily, 1 = My courses
-
+        func follow() {
+            guard window != nil else { return }
+            if bar == nil { bar = findTabBar() }
+            guard let bar, let host = bar.superview else { return }
+            let p = progress
             if p >= 0.995 {
-                stopLink()
                 // My courses at rest: the plain bar, and no veil anywhere (nothing of it may stay on screen)
                 removeVeil()
                 bar.alpha = 1
                 bar.isUserInteractionEnabled = true
             } else if p <= 0.005 {
-                stopLink()
                 // Noticeboard at rest: the bar is simply not drawn (the veil was fully opaque a moment ago, so no change shows)
                 removeVeil()
                 bar.alpha = 0
                 bar.isUserInteractionEnabled = false
             } else {
                 // in between: the bar stays at alpha 1 and the veil covers it by 1 - p.
-                // The page can also be "in between" because a screen is sliding it (coming back from a tool such as the
-                // To-Do List with the back swipe): the pager's contentOffset does not change then, so nothing else would
-                // call follow() again when the slide ends and the half-covered bar stayed. Keep following frame by frame
-                // until the page is at rest.
-                startLink()
                 bar.alpha = 1
                 bar.isUserInteractionEnabled = p > 0.6
                 let v = veil ?? makeVeil()
@@ -795,25 +837,6 @@ struct TabBarFollower: UIViewRepresentable {
                 v.alpha = 1 - p
             }
         }
-
-        private var link: CADisplayLink?
-        private final class LinkTarget: NSObject {
-            weak var owner: ProbeView?
-            @objc func tick() { owner?.follow() }
-        }
-        private func startLink() {
-            guard link == nil else { return }
-            let t = LinkTarget()
-            t.owner = self
-            let l = CADisplayLink(target: t, selector: #selector(LinkTarget.tick))
-            l.add(to: .main, forMode: .common)
-            link = l
-        }
-        private func stopLink() {
-            link?.invalidate()
-            link = nil
-        }
-        deinit { link?.invalidate() }
 
         private func removeVeil() {
             veil?.removeFromSuperview()

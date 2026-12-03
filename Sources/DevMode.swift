@@ -377,6 +377,7 @@ struct DevAttendanceCard: View {
 // MARK: - Screen with all of them (opened with the > on the Dev mode row)
 
 struct DevLogsView: View {
+    @ObservedObject private var themes = ThemeStore.shared
     @AppStorage(DevMode.key) private var devModeEnabled = false
     @EnvironmentObject private var catalog: CourseCatalog
     @AppStorage(BicsDisplayFont.previousStyleKey) private var usePreviousStyle = false
@@ -399,6 +400,16 @@ struct DevLogsView: View {
                     .tint(Theme.accent)
                 }
                 .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                .glowCard()
+                Toggle(isOn: $themes.googleSans) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Use Google Sans").foregroundColor(Theme.txt).fontWeight(.semibold)
+                        Text("Use Google Sans in the Dark and Light themes. The default is San Francisco.")
+                            .font(Theme.font(.caption)).foregroundColor(Theme.muted)
+                    }
+                }
+                .tint(Theme.accent)
+                .padding(14)
                 .glowCard()
                 Toggle(isOn: $usePreviousStyle) {
                     Text("Use previous course card design")
@@ -465,11 +476,10 @@ struct DevLogsView: View {
 
 struct DevModeRow: View {
     @AppStorage(DevMode.key) private var on = false
-    @State private var open = false
 
     var body: some View {
         HStack(spacing: 14) {
-            Button { open = true } label: {
+            NavigationLink(value: OthersRoute.devTools) {
                 HStack(spacing: 14) {
                     RowIcon { Image(systemName: "hammer") }
                     VStack(alignment: .leading, spacing: 3) {
@@ -484,7 +494,7 @@ struct DevModeRow: View {
 
             Toggle("", isOn: $on).labelsHidden().tint(Theme.accent)
 
-            Button { open = true } label: {
+            NavigationLink(value: OthersRoute.devTools) {
                 Image(systemName: "chevron.right").font(Theme.font(.caption).weight(.semibold)).foregroundColor(Theme.muted)
                     .padding(.vertical, 6).padding(.leading, 2)
             }
@@ -493,6 +503,5 @@ struct DevModeRow: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(RowDivider(), alignment: .bottom)
-        .navigationDestination(isPresented: $open) { DevLogsView() }
     }
 }

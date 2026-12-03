@@ -156,6 +156,7 @@ struct RootView: View {
                         switch route {
                         case .themes: ThemesView()
                         case .widgetSettings: WidgetSettingsView()
+                        case .devTools: DevLogsView()
                         }
                     }
             }
@@ -163,6 +164,7 @@ struct RootView: View {
             .tag(4)
         }
         // A new identity per theme: every screen is rebuilt, so all colours are read again
+        .id(themes.theme.usesGoogleSans)
         .id(themes.theme)
         .safeAreaInset(edge: .top, spacing: 0) { OfflineBanner().id(themes.theme) }   // small "Offline" pill, only while saved data is shown
         .overlay { ToolsOverlay() }      // Noticeboard tool screens: full-screen, slide in / out to the right (ToolsOverlay.swift)
@@ -277,11 +279,7 @@ struct CoursesView: View {
     @State private var openCourse: Course?
     @FocusState private var searchFocused: Bool
 
-    private let contentInsets: EdgeInsets
-
-    init(contentInsets: EdgeInsets = EdgeInsets()) {
-        self.contentInsets = contentInsets
-    }
+    var pageSwipe: CoursesPageSwipe? = nil
 
     // ---- search ----
 
@@ -422,8 +420,7 @@ struct CoursesView: View {
                 if loading { ProgressView().tint(Theme.accent).frame(maxWidth: .infinity) }
             }
             .padding(16)
-            .padding(.top, contentInsets.top)
-            .padding(.bottom, contentInsets.bottom)
+            .background(pageSwipe)
             .id("coursesTop")
         }
         .noTopEdgeEffect()
@@ -998,7 +995,7 @@ struct AlertsView: View {
 // MARK: - Profile
 
 /// Screens in Others that are opened by value, so the open one can be kept when the tabs are rebuilt for a new theme
-enum OthersRoute: Hashable { case themes, widgetSettings }
+enum OthersRoute: Hashable { case themes, widgetSettings, devTools }
 
 struct ProfileView: View {
     @EnvironmentObject var app: AppState
