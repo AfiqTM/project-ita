@@ -111,7 +111,7 @@ enum Theme {
     /// sub-titles (largeTitle ... subheadline) and Zilla Slab for running text (body, footnote, caption).
     /// (`.weight()` and `.bold()` can still be chained on the result; the fonts have one weight here.)
     static func font(_ style: Font) -> Font {
-        if ThemeStore.shared.theme.isNotebook, JakartaFont.available,
+        if ThemeStore.shared.theme.usesJakarta, JakartaFont.available,
            let m = styleSizes.first(where: { $0.0 == style }) {
             return .custom(m.3 || m.2 == .headline ? JakartaFont.bold : JakartaFont.medium, size: m.1, relativeTo: m.2)
         }
@@ -130,7 +130,7 @@ enum Theme {
     /// Like `font`, but always the readable body font in Red Dead Redemption 2, even for the title/sub-title styles:
     /// for longer text that happens to be set in a sub-title size (descriptions, previews, page text).
     static func read(_ style: Font, bold: Bool = false) -> Font {
-        if ThemeStore.shared.theme.isNotebook, JakartaFont.available,
+        if ThemeStore.shared.theme.usesJakarta, JakartaFont.available,
            let m = styleSizes.first(where: { $0.0 == style }) {
             return .custom(bold ? JakartaFont.bold : JakartaFont.medium, size: m.1, relativeTo: m.2)
         }
@@ -177,7 +177,7 @@ enum Theme {
                 if let f = UIFont(name: PixelFont.bold, size: 28) { large[.font] = f }
             }
         }
-        if theme.isNotebook, JakartaFont.available {
+        if theme.usesJakarta, JakartaFont.available {
             if let f = UIFont(name: JakartaFont.bold, size: 17) { title[.font] = f }
             if let f = UIFont(name: JakartaFont.extraBold, size: 34) { large[.font] = f }
         }
@@ -216,6 +216,11 @@ enum Theme {
                 let f = UIFont.monospacedSystemFont(ofSize: 10, weight: .medium)
                 item.normal.titleTextAttributes = [.font: f, .foregroundColor: UIColor(hex: p.muted)]
                 item.selected.titleTextAttributes = [.font: f, .foregroundColor: uiAccent]
+            } else if theme.isDefault,
+                      let normal = UIFont(name: JakartaFont.medium, size: 10),
+                      let selected = UIFont(name: JakartaFont.bold, size: 10) {
+                item.normal.titleTextAttributes = [.font: normal, .foregroundColor: UIColor(hex: p.muted)]
+                item.selected.titleTextAttributes = [.font: selected, .foregroundColor: uiAccent]
             }
         }
         // UIKit controls that SwiftUI wraps (segmented pickers, bar buttons) need the font set here as well
@@ -239,6 +244,13 @@ enum Theme {
             seg.setTitleTextAttributes([.font: f], for: .selected)
             barButton.setTitleTextAttributes([.font: f], for: .normal)
             barButton.setTitleTextAttributes([.font: f], for: .highlighted)
+        } else if theme.isDefault, let f = UIFont(name: JakartaFont.medium, size: 13),
+                  let bold = UIFont(name: JakartaFont.bold, size: 13),
+                  let bar = UIFont(name: JakartaFont.medium, size: 17) {
+            seg.setTitleTextAttributes([.font: f], for: .normal)
+            seg.setTitleTextAttributes([.font: bold], for: .selected)
+            barButton.setTitleTextAttributes([.font: bar], for: .normal)
+            barButton.setTitleTextAttributes([.font: bar], for: .highlighted)
         } else {
             seg.setTitleTextAttributes(nil, for: .normal)
             seg.setTitleTextAttributes(nil, for: .selected)

@@ -25,6 +25,8 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     /// Both Notebook looks (light and dark)
     var isNotebook: Bool { self == .notebook || self == .notebookDark }
+    var isDefault: Bool { self == .dark || self == .light }
+    var usesJakarta: Bool { isDefault || isNotebook }
 
     /// Shown where the current theme is named (Others > Themes)
     var name: String {
@@ -470,7 +472,7 @@ struct RocksText: ViewModifier {
             content
                 .font(.custom(Face.display.name, size: pt * Face.display.scale))
                 .tracking(tracking)
-        } else if themes.theme.isNotebook, JakartaFont.available {
+        } else if themes.theme.usesJakarta, JakartaFont.available {
             content.font(.custom(JakartaFont.bold, size: pt, relativeTo: .body))
         } else if let normal {
             content.font(normal)
@@ -528,8 +530,8 @@ struct PixelHeading: ViewModifier {
                 .font(Face.display.available ? Font.custom(Face.display.name, size: (pt ?? size) * Face.display.scale)
                                              : (normal ?? Font.system(size: pt ?? size, weight: .heavy)))
                 .tracking(Face.display.tracking)
-        } else if themes.theme.isNotebook, JakartaFont.available, let pt {
-            content.font(.custom(JakartaFont.bold, size: pt, relativeTo: .body))   // Notebook: the theme's own bold font
+        } else if themes.theme.usesJakarta, JakartaFont.available, let pt {
+            content.font(.custom(JakartaFont.bold, size: pt, relativeTo: .body))
         } else if let normal {
             content.font(normal)
         } else {
