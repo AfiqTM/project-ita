@@ -25,16 +25,6 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     /// Both Notebook looks (light and dark)
     var isNotebook: Bool { self == .notebook || self == .notebookDark }
-    var isDefault: Bool { self == .dark || self == .light }
-    var interfaceFonts: (medium: String, bold: String, largeTitle: String)? {
-        if isDefault, GoogleSansFont.available {
-            return (GoogleSansFont.medium, GoogleSansFont.bold, GoogleSansFont.bold)
-        }
-        if isNotebook, JakartaFont.available {
-            return (JakartaFont.medium, JakartaFont.bold, JakartaFont.extraBold)
-        }
-        return nil
-    }
 
     /// Shown where the current theme is named (Others > Themes)
     var name: String {
@@ -385,22 +375,6 @@ enum WesternFont {
     static var available: Bool { UIFont(name: name, size: 12) != nil && UIFont(name: bold, size: 12) != nil }
 }
 
-enum GoogleSansFont {
-    static let medium = "GoogleSans-Medium"
-    static let bold = "GoogleSans-Bold"
-
-    static func register() {
-        for name in [medium, bold] {
-            guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else { continue }
-            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-        }
-    }
-
-    static var available: Bool {
-        UIFont(name: medium, size: 12) != nil && UIFont(name: bold, size: 12) != nil
-    }
-}
-
 /// Plus Jakarta Sans (Fonts/PlusJakartaSans-*.ttf, SIL OFL): the rounded geometric font of the Notebook theme.
 enum JakartaFont {
     static let medium = "PlusJakartaSans-Medium"
@@ -496,8 +470,8 @@ struct RocksText: ViewModifier {
             content
                 .font(.custom(Face.display.name, size: pt * Face.display.scale))
                 .tracking(tracking)
-        } else if let fonts = themes.theme.interfaceFonts {
-            content.font(.custom(fonts.bold, size: pt, relativeTo: .body))
+        } else if themes.theme.isNotebook, JakartaFont.available {
+            content.font(.custom(JakartaFont.bold, size: pt, relativeTo: .body))
         } else if let normal {
             content.font(normal)
         } else {
@@ -554,8 +528,8 @@ struct PixelHeading: ViewModifier {
                 .font(Face.display.available ? Font.custom(Face.display.name, size: (pt ?? size) * Face.display.scale)
                                              : (normal ?? Font.system(size: pt ?? size, weight: .heavy)))
                 .tracking(Face.display.tracking)
-        } else if let fonts = themes.theme.interfaceFonts, let pt {
-            content.font(.custom(fonts.bold, size: pt, relativeTo: .body))
+        } else if themes.theme.isNotebook, JakartaFont.available, let pt {
+            content.font(.custom(JakartaFont.bold, size: pt, relativeTo: .body))   // Notebook: the theme's own bold font
         } else if let normal {
             content.font(normal)
         } else {
