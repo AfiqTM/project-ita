@@ -277,6 +277,12 @@ struct CoursesView: View {
     @State private var openCourse: Course?
     @FocusState private var searchFocused: Bool
 
+    private let contentInsets: EdgeInsets
+
+    init(contentInsets: EdgeInsets = EdgeInsets()) {
+        self.contentInsets = contentInsets
+    }
+
     // ---- search ----
 
     private var cleanQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -361,7 +367,6 @@ struct CoursesView: View {
                     }
                 }
                 .animation(.easeInOut(duration: 0.25), value: daily.unseenCount > 0)
-                .id("coursesTop")
 
                 searchBar
                 suggestionList
@@ -417,7 +422,12 @@ struct CoursesView: View {
                 if loading { ProgressView().tint(Theme.accent).frame(maxWidth: .infinity) }
             }
             .padding(16)
+            .padding(.top, contentInsets.top)
+            .padding(.bottom, contentInsets.bottom)
+            .id("coursesTop")
         }
+        .noTopEdgeEffect()
+        .noBottomEdgeEffect()
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)

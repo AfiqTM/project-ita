@@ -74,15 +74,22 @@ struct CoursesHome: View {
                 }
                 .ignoresSafeArea(.container, edges: [.top, .bottom])
             } else {
-                TabView(selection: $page) {
-                    DailyInfoView()
-                        // Fading the bar keeps the pager's safe area stable while swiping.
-                        .background(TabBarFollower())
-                        .tag(0)
-                    CoursesView()
-                        .tag(1)
+                GeometryReader { viewport in
+                    // The pager can draw behind the bars. Apply the parent's safe area
+                    // once inside each page so scrolling and resting use different bounds.
+                    TabView(selection: $page) {
+                        DailyInfoView()
+                            .safeAreaInset(edge: .top, spacing: 0) {
+                                Color.clear.frame(height: viewport.safeAreaInsets.top)
+                            }
+                            .background(TabBarFollower())
+                            .tag(0)
+                        CoursesView(contentInsets: viewport.safeAreaInsets)
+                            .tag(1)
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .ignoresSafeArea(.container, edges: .vertical)
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
         .toolbar(.hidden, for: .navigationBar)
