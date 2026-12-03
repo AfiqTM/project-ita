@@ -17,9 +17,9 @@ struct StatusPill: View {
         Text(text)
             .font(Theme.font(.caption).weight(.semibold))
             .foregroundColor(color)
-            .padding(.horizontal, 9).padding(.vertical, 4)
-            .background(color.opacity(0.12), in: Capsule())
-            .overlay(Capsule().strokeBorder(color.opacity(0.24), lineWidth: 1))
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(color.opacity(0.16))
+            .clipShape(Capsule())
     }
 }
 
@@ -399,7 +399,7 @@ struct AssignmentsTabView: View {
     private var filterBar: some View {
         ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 22) {
                 ForEach(AssignFilter.allCases) { f in
                     Button { withAnimation(.easeInOut(duration: 0.2)) { model.filter = f } } label: {
                         HStack(spacing: 6) {
@@ -417,11 +417,7 @@ struct AssignmentsTabView: View {
                                     .clipShape(Capsule())
                             }
                         }
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Theme.accent.opacity(model.filter == f ? 0.14 : 0), in: Capsule())
                     }
-                    .buttonStyle(ThemePressStyle())
-                    .accessibilityAddTraits(model.filter == f ? .isSelected : [])
                     .id(f)
                 }
             }
@@ -492,7 +488,7 @@ struct AssignmentsTabView: View {
             .contentShape(Rectangle())
             .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
         }
-        .buttonStyle(ThemePressStyle())
+        .buttonStyle(.plain)
     }
 }
 

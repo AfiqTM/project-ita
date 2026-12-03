@@ -623,7 +623,7 @@ struct OfflineSupportRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(ThemePressStyle())
+            .buttonStyle(.plain)
 
             Toggle("", isOn: $on).labelsHidden().tint(Theme.accent)
 
@@ -631,7 +631,7 @@ struct OfflineSupportRow: View {
                 Image(systemName: "chevron.right").font(Theme.font(.caption).weight(.semibold)).foregroundColor(Theme.muted)
                     .padding(.vertical, 6).padding(.leading, 2)
             }
-            .buttonStyle(ThemePressStyle())
+            .buttonStyle(.plain)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -695,7 +695,7 @@ struct OfflineSupportScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(ThemePressStyle())
+        .buttonStyle(.plain)
         .disabled(!on || downloading || !monitor.isOnline)
     }
 

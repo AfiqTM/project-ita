@@ -230,7 +230,7 @@ struct TodoRow: View {
             Button(action: onDone) {
                 Image(systemName: "circle").font(Theme.font(.title2)).foregroundColor(Theme.accent)
             }
-            .buttonStyle(ThemePressStyle())
+            .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(item.title).fontWeight(.semibold).foregroundColor(Theme.txt)
@@ -344,7 +344,7 @@ struct TodoHistoryView: View {
                                 Button { withAnimation { todos.restore(item.id) } } label: {
                                     Image(systemName: "arrow.uturn.backward").foregroundColor(Theme.accent)
                                 }
-                                .buttonStyle(ThemePressStyle())
+                                .buttonStyle(.plain)
                             }
                             .padding(14)
                             .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
@@ -488,7 +488,7 @@ struct TodoEditSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(on ? Theme.accent : Theme.line, lineWidth: 1))
         }
-        .buttonStyle(ThemePressStyle())
+        .buttonStyle(.plain)
     }
 
     private var subjectMenu: some View {
@@ -597,7 +597,7 @@ struct TodoDetailSheet: View {
                             .background(Theme.accent).foregroundColor(Theme.onAccent)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius(12), style: .continuous))
                     }
-                    .buttonStyle(ThemePressStyle())
+                    .buttonStyle(.plain)
                 }
                 .padding(16)
             }

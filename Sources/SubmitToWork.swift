@@ -35,7 +35,7 @@ struct SubmitToWorkSheet: View {
                                     .padding(14).contentShape(Rectangle())
                                     .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
                                 }
-                                .buttonStyle(ThemePressStyle())
+                                .buttonStyle(.plain)
                             }
                         }
                         .glowCard()
@@ -98,7 +98,7 @@ private struct SubmitWorkList: View {
                                 .padding(14).contentShape(Rectangle())
                                 .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
                             }
-                            .buttonStyle(ThemePressStyle())
+                            .buttonStyle(.plain)
                         }
                     }
                     .glowCard()

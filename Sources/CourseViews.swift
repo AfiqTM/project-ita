@@ -351,7 +351,7 @@ struct ModuleRow: View {
                 .padding(14)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(ThemePressStyle())
+            .buttonStyle(.plain)
             .fileDownloadMenu(module.modname == "resource" ? module.contents?.first : nil)   // press and hold: Download
         }
     }
@@ -378,7 +378,7 @@ struct FolderView: View {
                             }
                             .padding(14)
                         }
-                        .buttonStyle(ThemePressStyle())
+                        .buttonStyle(.plain)
                         .fileDownloadMenu(c)
                     }
                 }
@@ -481,7 +481,7 @@ struct ForumView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(ThemePressStyle())
+                        .buttonStyle(.plain)
                         if hasLinks {
                             Text(preview).font(Theme.read(.subheadline)).foregroundColor(Theme.muted).lineLimit(4)
                                 .multilineTextAlignment(.leading)
@@ -663,7 +663,7 @@ struct ParticipantsView: View {
                             .contentShape(Rectangle())
                             .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
                         }
-                        .buttonStyle(ThemePressStyle())
+                        .buttonStyle(.plain)
                     }
                 }
                 .glowCard()
@@ -824,7 +824,7 @@ struct PageModuleView: View {
                                     .frame(maxWidth: .infinity)
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 }
-                                .buttonStyle(ThemePressStyle())
+                                .buttonStyle(.plain)
                             }
                         }
                     } else if loading {
@@ -861,7 +861,7 @@ struct PageModuleView: View {
                                     .contentShape(Rectangle())
                                     .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .top)
                                 }
-                                .buttonStyle(ThemePressStyle())
+                                .buttonStyle(.plain)
                                 .fileDownloadMenu(c)
                             }
                         }

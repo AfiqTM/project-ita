@@ -340,7 +340,7 @@ struct DailyInfoView: View {
             .clipShape(Capsule())
             .overlay(Capsule().stroke(on ? Theme.accent : Theme.line, lineWidth: 1))
         }
-        .buttonStyle(ThemePressStyle())
+        .buttonStyle(.plain)
     }
 
     private func segment(_ title: String, on: Bool, _ tap: @escaping () -> Void) -> some View {
@@ -350,7 +350,7 @@ struct DailyInfoView: View {
                 .padding(.vertical, 4)
                 .overlay(Rectangle().fill(on ? Theme.accent : Color.clear).frame(height: 2), alignment: .bottom)
         }
-        .buttonStyle(ThemePressStyle())
+        .buttonStyle(.plain)
     }
 
     /// Remove / restore in three steps, so the list never draws a row over another one:
@@ -606,7 +606,7 @@ struct DailyEditSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(on ? Theme.accent : Theme.line, lineWidth: 1))
         }
-        .buttonStyle(ThemePressStyle())
+        .buttonStyle(.plain)
     }
 
     private var subjectMenu: some View {

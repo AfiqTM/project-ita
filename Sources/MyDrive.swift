@@ -551,7 +551,7 @@ struct DriveRow: View {
                 .padding(.vertical, 8)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(ThemePressStyle())
+            .buttonStyle(.plain)
 
             Menu { actions } label: {
                 Image(systemName: "ellipsis").foregroundColor(Theme.muted)
@@ -713,7 +713,7 @@ struct SaveToSubjectSheet: View {
                                     .padding(14).contentShape(Rectangle())
                                     .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
                                 }
-                                .buttonStyle(ThemePressStyle())
+                                .buttonStyle(.plain)
                             }
                         }
                         .glowCard()

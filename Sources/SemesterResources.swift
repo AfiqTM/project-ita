@@ -38,7 +38,7 @@ struct SemesterResourcesView: View {
 
                 ForEach(SemesterResource.all) { r in
                     NavigationLink { PDFScreen(resource: r) } label: { card(r) }
-                        .buttonStyle(ThemePressStyle())
+                        .buttonStyle(.plain)
                 }
             }
             .padding(24)

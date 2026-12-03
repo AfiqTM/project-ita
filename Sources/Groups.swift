@@ -98,7 +98,7 @@ private struct MemberRow: View {
             .contentShape(Rectangle())
             .overlay(Rectangle().fill(Theme.line).frame(height: 1).padding(.horizontal, 10), alignment: .top)
         }
-        .buttonStyle(ThemePressStyle())
+        .buttonStyle(.plain)
     }
 }
 
@@ -250,7 +250,7 @@ struct GroupChoiceView: View {
                             .background(Theme.accent)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .buttonStyle(ThemePressStyle())
+                    .buttonStyle(.plain)
                 }
 
                 // my group with all its members
@@ -289,7 +289,7 @@ struct GroupChoiceView: View {
                 Button { showWebsite = true } label: {
                     Text("Open in website").font(Theme.font(.subheadline)).foregroundColor(Theme.accent)
                 }
-                .buttonStyle(ThemePressStyle())
+                .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(16)
@@ -366,7 +366,7 @@ struct GroupChoiceView: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(ThemePressStyle())
+                .buttonStyle(.plain)
 
                 if busy == e.id { ProgressView().tint(mineNow ? Theme.onAccent : Theme.accent) }
                 else if mineNow {
@@ -375,7 +375,7 @@ struct GroupChoiceView: View {
                             .frame(width: 66).padding(.vertical, 6)
                             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.onAccent.opacity(0.55), lineWidth: 1))
                     }
-                    .buttonStyle(ThemePressStyle())
+                    .buttonStyle(.plain)
                 } else if e.option != nil {
                     Button { Task { await join(e) } } label: {
                         Text(full ? "Full" : (chosen == nil || isGroupSelect ? "Join" : "Switch")).fontWeight(.semibold)
@@ -384,7 +384,7 @@ struct GroupChoiceView: View {
                             .background(full ? Theme.surface2 : Theme.accent)
                             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     }
-                    .buttonStyle(ThemePressStyle())
+                    .buttonStyle(.plain)
                     .padding(.trailing, 6)     // Join sits a little in from the right edge; the expand arrow beside it moves with it
                     .disabled(full || busy != nil || e.option?.disabled?.value == true)
                 }
@@ -570,7 +570,7 @@ struct CourseGroupsTab: View {
                             .contentShape(Rectangle())
                             .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
                         }
-                        .buttonStyle(ThemePressStyle())
+                        .buttonStyle(.plain)
                     }
                 }
                 .glowCard()

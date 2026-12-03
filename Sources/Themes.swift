@@ -808,7 +808,7 @@ private struct DarkLightSwitch: View {
             .padding(.vertical, 8)
             .background(on ? Theme.accent : Color.clear, in: Capsule())
         }
-        .buttonStyle(ThemePressStyle())
+        .buttonStyle(.plain)
         .accessibilityLabel(dark ? "Dark" : "Light")
         .accessibilityAddTraits(on ? .isSelected : [])
     }
