@@ -219,7 +219,8 @@ enum OfflineCache {
 
     /// Only reads are saved. Writes (submit, mark read, star...) and the one-time auto-login key never are.
     static func isCacheable(_ fn: String) -> Bool {
-        fn.contains("_get_") && !fn.contains("autologin") && !fn.contains("updates_since")   // the change check must always be live
+        fn.contains("_get_") && !fn.contains("autologin") && !fn.contains("updates_since")
+            && (!fn.hasPrefix("mod_quiz_") || fn == "mod_quiz_get_quizzes_by_courses")
     }
 
     private static func file(_ name: String) -> URL {

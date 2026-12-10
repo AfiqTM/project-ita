@@ -317,6 +317,8 @@ struct ModuleRow: View {
             ForumView(forumId: module.instance ?? 0, title: module.name)
         case "assign":
             AssignmentView(courseId: courseId, module: module)
+        case "quiz":
+            QuizView(courseId: courseId, module: module)
         case "attendance":
             AttendanceView(module: module, courseId: courseId)
         case "choicegroup", "groupselect":

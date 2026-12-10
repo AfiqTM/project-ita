@@ -838,12 +838,19 @@ extension Notif {
               let d = items.first(where: { $0.name == "d" })?.value else { return nil }
         return Int(d)
     }
-    /// Activity id from ".../mod/<type>/view.php?id=123" (assignments, pages/announcements, ...)
+    /// Activity id from ".../mod/<type>/view.php?id=123" (assignments, quizzes, pages/announcements, ...)
     var cmid: Int? {
         guard let s = contexturl, s.contains("/mod/"),
               let items = URLComponents(string: s)?.queryItems,
-              let v = items.first(where: { $0.name == "id" })?.value else { return nil }
+              let v = items.first(where: { $0.name == "id" || $0.name == "cmid" })?.value else { return nil }
         return Int(v)
+    }
+    /// Quiz attempt id from ".../mod/quiz/review.php?attempt=123"
+    var quizAttemptId: Int? {
+        guard let s = contexturl, s.contains("mod/quiz/review.php"),
+              let items = URLComponents(string: s)?.queryItems,
+              let a = items.first(where: { $0.name == "attempt" })?.value else { return nil }
+        return Int(a)
     }
 }
 
@@ -903,6 +910,10 @@ struct AlertsView: View {
                         } else if let d = n.discussionId {
                             // Announcements / forum posts open inside the app, not the website
                             NavigationLink { PostsView(discussionId: d, title: copy.title) } label: { card }
+                                .buttonStyle(.plain)
+                                .simultaneousGesture(TapGesture().onEnded { Task { await markRead(n) } })
+                        } else if let attemptId = n.quizAttemptId {
+                            NavigationLink { QuizReviewView(attemptId: attemptId, quiz: nil, title: copy.title) } label: { card }
                                 .buttonStyle(.plain)
                                 .simultaneousGesture(TapGesture().onEnded { Task { await markRead(n) } })
                         } else if let cm = n.cmid {
