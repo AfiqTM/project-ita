@@ -1553,7 +1553,16 @@ struct QuizReviewView: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .notebookBack()
+        .navigationBarBackButtonHidden(onDone != nil)
+        .modifier(QuizReviewBackModifier(isEmbedded: onDone != nil))
+        .toolbar {
+            if let onDone {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") { onDone() }
+                        .foregroundColor(Theme.accent)
+                }
+            }
+        }
         .task { await load() }
     }
 
@@ -1699,6 +1708,17 @@ struct QuizReviewView: View {
             } catch {
                 buffer.setFlagged(slot: slot, flagged: current)
             }
+        }
+    }
+}
+
+private struct QuizReviewBackModifier: ViewModifier {
+    let isEmbedded: Bool
+    func body(content: Content) -> some View {
+        if isEmbedded {
+            content.topNavFade()
+        } else {
+            content.notebookBack()
         }
     }
 }
