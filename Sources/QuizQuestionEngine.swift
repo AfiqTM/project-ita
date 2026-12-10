@@ -31,11 +31,16 @@ struct QuizChoiceOption: Identifiable, Equatable {
     let correctness: Bool? // true = correct, false = incorrect, nil = neutral
 }
 
+struct QuizSelectOption: Equatable, Hashable {
+    let value: String
+    let label: String
+}
+
 struct QuizMatchingRow: Identifiable, Equatable {
     var id: String { selectName }
     let promptHTML: String
     let selectName: String
-    let options: [(value: String, label: String)]
+    let options: [QuizSelectOption]
     let initialValue: String
     let isDisabled: Bool
     let correctness: Bool?
@@ -45,7 +50,7 @@ struct QuizNumericalUnit: Equatable {
     enum Mode { case radio, select }
     let mode: Mode
     let name: String
-    let options: [(value: String, label: String)]
+    let options: [QuizSelectOption]
     let initialValue: String
 }
 
@@ -391,13 +396,13 @@ enum QuizHTMLParser {
         } else {
             let unitRadios = tags.filter { attribute("type", in: $0)?.lowercased() == "radio" }
             if let unitName = unitRadios.compactMap({ attribute("name", in: $0) }).first {
-                var opts: [(String, String)] = []
+                var opts: [QuizSelectOption] = []
                 var initial = ""
                 for r in unitRadios {
                     let v = attribute("value", in: r) ?? ""
                     let id = attribute("id", in: r)
                     let lbl = id.flatMap { extractLabelHTML(forId: $0, in: answerDiv)?.plainText } ?? v
-                    opts.append((v, lbl))
+                    opts.append(QuizSelectOption(value: v, label: lbl))
                     if hasFlagAttribute("checked", in: r) { initial = v }
                 }
                 if !opts.isEmpty {
@@ -668,24 +673,24 @@ enum QuizHTMLParser {
         return (html as NSString).substring(with: m.range)
     }
 
-    private static func parseSelectOptions(in selectHTML: String) -> (options: [(String, String)], selected: String) {
+    private static func parseSelectOptions(in selectHTML: String) -> (options: [QuizSelectOption], selected: String) {
         guard let re = try? NSRegularExpression(pattern: #"(?is)<option\b([^>]*)>([\s\S]*?)</option\s*>"#) else {
             return ([], "")
         }
         let ns = selectHTML as NSString
-        var opts: [(String, String)] = []
+        var opts: [QuizSelectOption] = []
         var selected = ""
         for m in re.matches(in: selectHTML, range: NSRange(location: 0, length: ns.length)) {
             let tag = "<option " + ns.substring(with: m.range(at: 1)) + ">"
             let val = (attribute("value", in: tag) ?? "").decodedEntities
             let label = ns.substring(with: m.range(at: 2)).plainText
-            opts.append((val, label))
+            opts.append(QuizSelectOption(value: val, label: label))
             if hasFlagAttribute("selected", in: tag) {
                 selected = val
             }
         }
         if selected.isEmpty, let first = opts.first {
-            selected = first.0
+            selected = first.value
         }
         return (opts, selected)
     }
