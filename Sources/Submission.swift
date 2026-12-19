@@ -56,15 +56,16 @@ struct AttRecord: Identifiable {
     var kind: AttKind
 }
 
-// MARK: - Own marks on sessions (cancelled / holiday / disputed)
+// MARK: - Own marks on sessions (cancelled / holiday / disputed / online)
 //
-// Kept only on this iPhone, never sent to iTa'leem. They are shown under the session's status and do not
+// Synced via Google Drive (iTaleem-sync.json). They are shown under the session's status and do not
 // change any of the numbers.
 
 enum AttMark: String, CaseIterable, Identifiable {
     case cancelled = "Cancelled"
     case holiday = "Holiday"
     case disputed = "Disputed"
+    case online = "Online"
 
     var id: String { rawValue }
 
@@ -73,6 +74,7 @@ enum AttMark: String, CaseIterable, Identifiable {
         case .cancelled: return "xmark.circle"
         case .holiday: return "sun.max"
         case .disputed: return "exclamationmark.bubble"
+        case .online: return "video"
         }
     }
     var color: Color {
@@ -80,12 +82,14 @@ enum AttMark: String, CaseIterable, Identifiable {
         case .cancelled: return Theme.muted
         case .holiday: return Theme.accent
         case .disputed: return Tone.amber
+        case .online: return Tone.blue
         }
     }
 }
 
 enum AttMarkStore {
     private static let key = "attendance.marks"
+    private static let updatedKey = "attendance.marks.updated"
 
     /// One session is told apart by its course, date, time and description
     static func key(_ moduleId: Int, _ r: AttRecord) -> String { "\(moduleId)|\(r.date)|\(r.time)|\(r.desc)" }
@@ -96,7 +100,29 @@ enum AttMarkStore {
         return m
     }
     static func save(_ m: [String: String]) {
-        if let d = try? JSONEncoder().encode(m) { UserDefaults.standard.set(d, forKey: key) }
+        if let d = try? JSONEncoder().encode(m) {
+            UserDefaults.standard.set(d, forKey: key)
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: updatedKey)
+            NotificationCenter.default.post(name: .syncLocalChanged, object: nil)
+        }
+    }
+
+    static var syncSnapshot: SyncAttMarks? {
+        let marks = load()
+        let t = UserDefaults.standard.double(forKey: updatedKey)
+        if t > 0 {
+            return SyncAttMarks(updated: ms(Date(timeIntervalSince1970: t)), marks: marks)
+        } else if !marks.isEmpty {
+            return SyncAttMarks(updated: 1, marks: marks)
+        }
+        return nil
+    }
+
+    static func applySync(_ s: SyncAttMarks) {
+        if let d = try? JSONEncoder().encode(s.marks) {
+            UserDefaults.standard.set(d, forKey: key)
+            UserDefaults.standard.set(fromMs(s.updated).timeIntervalSince1970, forKey: updatedKey)
+        }
     }
 }
 
@@ -512,6 +538,113 @@ extension MoodleAPI {
     }
 }
 
+// MARK: - Attendance preloader (updates attendance in the background before the screen opens)
+
+@MainActor
+final class AttendancePreloader {
+    static let shared = AttendancePreloader()
+
+    struct Result {
+        let userid: Int
+        let summary: AttSummary?
+        let submitLinks: [AttSubmitLink]
+        let debugText: String
+        let note: String?
+        let fetchedAt: Date
+    }
+
+    private var cache: [Int: Result] = [:]
+    private var inflight: [Int: Task<Result?, Never>] = [:]
+    private let maxAge: TimeInterval = 90
+
+    func fresh(_ moduleId: Int, userid: Int) -> Result? {
+        guard let r = cache[moduleId], r.userid == userid, r.summary != nil,
+              Date().timeIntervalSince(r.fetchedAt) < maxAge else { return nil }
+        return r
+    }
+
+    func warm(modules: [Module], courseId: Int, userid: Int) {
+        guard OfflineNet.shared.online, userid > 0 else { return }
+        for m in modules where m.modname == "attendance" && m.uservisible != false {
+            guard fresh(m.id, userid: userid) == nil, inflight[m.id] == nil else { continue }
+            Task { _ = await fetch(module: m, courseId: courseId, userid: userid, force: false) }
+        }
+    }
+
+    func fetch(module: Module, courseId: Int, userid: Int, force: Bool) async -> Result? {
+        if !force, let hit = fresh(module.id, userid: userid) {
+            return hit
+        }
+        if !force, let existing = inflight[module.id] {
+            return await existing.value
+        }
+
+        let task = Task<Result?, Never> { @MainActor in
+            defer { self.inflight[module.id] = nil }
+            guard var c = URLComponents(string: module.url ?? "") else { return nil }
+            var q = c.queryItems ?? []
+            q.removeAll { $0.name == "view" }
+            q.append(URLQueryItem(name: "view", value: "4"))   // 4 = all sessions
+            c.queryItems = q
+            guard let u = c.url else { return nil }
+
+            let started = Date()
+            guard let html = await MoodleAPI.shared.fetchHTML(u, userid: userid) else {
+                OfflineQuality.shared.record(failed: true)
+                return nil
+            }
+            var s = MoodleAPI.shared.parseAttendance(html)
+            let result: Result
+            if s.rows.isEmpty && s.records.isEmpty {
+                let debug = await DebugLog.shared.text()
+                let links = AttendanceSubmitParse.links(in: html, base: u)
+                result = Result(userid: userid, summary: nil, submitLinks: links, debugText: debug,
+                                note: "No attendance data found on the page.", fetchedAt: Date())
+            } else {
+                if s.maxPercent == nil || s.total == nil {
+                    if let h = await MoodleAPI.shared.attendanceMobileContent(cmid: module.id, courseId: courseId, userid: userid) {
+                        s.mergeMax(from: MoodleAPI.shared.parseAttendance(h))
+                    }
+                }
+                if s.maxPercent == nil || s.total == nil {
+                    for v in ["5", ""] {   // 5 = all sessions (incl. future); "" = the page's default view
+                        guard var c2 = URLComponents(string: module.url ?? "") else { break }
+                        var q2 = c2.queryItems ?? []
+                        q2.removeAll { $0.name == "view" }
+                        if !v.isEmpty { q2.append(URLQueryItem(name: "view", value: v)) }
+                        c2.queryItems = q2
+                        if let u2 = c2.url, let h2 = await MoodleAPI.shared.fetchHTML(u2, userid: userid) {
+                            s.mergeMax(from: MoodleAPI.shared.parseAttendance(h2))
+                        }
+                        if s.maxPercent != nil || s.total != nil { break }
+                    }
+                }
+                s.fillMax()
+                if OfflineSettings.enabled { OfflineCache.saveObject(AttSaved.key(module.id), AttSaved(s)) }
+                let debug: String
+                if s.maxPercent == nil {
+                    debug = "Max possible not found. total=\(s.total.map(String.init) ?? "nil") taken=\(s.taken.map(String.init) ?? "nil") earned=\(s.earned.map { String($0) } ?? "nil") possible=\(s.possible.map { String($0) } ?? "nil")\n" + (await DebugLog.shared.text()) + "\nPage text: " + s.sample
+                } else {
+                    debug = ""
+                }
+                var links = AttendanceSubmitParse.links(in: html, base: u)
+                if links.isEmpty, var c3 = URLComponents(string: module.url ?? "") {
+                    c3.queryItems = (c3.queryItems ?? []).filter { $0.name != "view" }
+                    if let u3 = c3.url, let h3 = await MoodleAPI.shared.fetchHTML(u3, userid: userid, allowAutologin: false) {
+                        links = AttendanceSubmitParse.links(in: h3, base: u3)
+                    }
+                }
+                result = Result(userid: userid, summary: s, submitLinks: links, debugText: debug, note: nil, fetchedAt: Date())
+                self.cache[module.id] = result
+            }
+            OfflineQuality.shared.record(seconds: Date().timeIntervalSince(started), bytes: html.utf8.count)
+            return result
+        }
+        inflight[module.id] = task
+        return await task.value
+    }
+}
+
 // MARK: - Attendance screen (read-only)
 
 struct AttendanceView: View {
@@ -532,7 +665,7 @@ struct AttendanceView: View {
     @State private var submitting: AttSubmitLink?
     @State private var sending = false                      // a background submission is running
     @State private var toast: (text: String, ok: Bool)?
-    @State private var marks: [String: String] = AttMarkStore.load()     // own marks, only on this iPhone
+    @State private var marks: [String: String] = AttMarkStore.load()
     @ObservedObject private var net = OfflineMonitor.shared
 
     private var uid: Int { app.site?.userid ?? 0 }
@@ -580,19 +713,16 @@ struct AttendanceView: View {
         .overlay(alignment: .top) {
             if let t = toast { AppToast(text: t.text, ok: t.ok).padding(.top, 8).transition(.move(edge: .top).combined(with: .opacity)) }
         }
-        .refreshable { await loadSummary() }
+        .refreshable { await loadSummary(force: true) }
         .navigationDestination(isPresented: Binding(get: { submitting != nil }, set: { if !$0 { submitting = nil } })) {
             if let l = submitting { AttendanceSubmitView(link: l, courseName: module.name) }
         }
         .onChange(of: submitting) { v in
             // back from the submit page: read the attendance again
-            if v == nil { Task { await loadSummary() } }
+            if v == nil { Task { await loadSummary(force: true) } }
         }
         .task {
-            // last download first, then the online page replaces it
-            if summary == nil, OfflineSettings.enabled,
-               let c: AttSaved = OfflineCache.loadObject(AttSaved.key(module.id)) { summary = c.summary }
-            await loadSummary()
+            await loadSummary(force: false)
         }
         .task(id: retryAfter) {
             // Moodle allows one auto sign-in per 6 minutes: wait it out and try again, no manual relogin needed
@@ -600,14 +730,15 @@ struct AttendanceView: View {
             try? await Task.sleep(nanoseconds: UInt64(retryAfter * 1_000_000_000))
             guard !Task.isCancelled else { return }
             retries += 1
-            await loadSummary()
+            await loadSummary(force: true)
         }
         .onAppear {
             // back from the sign-in page: try the real page again
-            if appeared, savedAt != nil { Task { await loadSummary() } }
+            if appeared, savedAt != nil { Task { await loadSummary(force: true) } }
             appeared = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: .offlineBackOnline)) { _ in Task { await loadSummary() } }
+        .onReceive(NotificationCenter.default.publisher(for: .offlineBackOnline)) { _ in Task { await loadSummary(force: true) } }
+        .onReceive(NotificationCenter.default.publisher(for: .syncApplied)) { _ in marks = AttMarkStore.load() }
     }
 
     // Small strip above everything: running on the saved copy, with a way to sign in again
@@ -691,7 +822,7 @@ struct AttendanceView: View {
         sending = false
         if done > 0 {
             show(done == 1 ? "Attendance submitted" : "\(done) attendances submitted", ok: true)
-            await loadSummary()
+            await loadSummary(force: true)
         } else if let m = firstProblem {
             show(m, ok: false)
         }
@@ -846,15 +977,13 @@ struct AttendanceView: View {
         let k = AttMarkStore.key(module.id, r)
         let cur = marks[k].flatMap { AttMark(rawValue: $0) }
         return Menu {
-            Section("Only saved on this iPhone") {
-                ForEach(AttMark.allCases) { m in
-                    Button { setMark(m, for: k) } label: {
-                        Label(m.rawValue, systemImage: cur == m ? "checkmark" : m.icon)
-                    }
+            ForEach(AttMark.allCases) { m in
+                Button { setMark(m, for: k) } label: {
+                    Label(m.rawValue, systemImage: cur == m ? "checkmark" : m.icon)
                 }
-                if cur != nil {
-                    Button(role: .destructive) { setMark(nil, for: k) } label: { Label("Clear mark", systemImage: "trash") }
-                }
+            }
+            if cur != nil {
+                Button(role: .destructive) { setMark(nil, for: k) } label: { Label("Clear mark", systemImage: "trash") }
             }
         } label: {
             if let c = cur {
@@ -902,75 +1031,62 @@ struct AttendanceView: View {
         .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
     }
 
-    private func loadSummary() async {
-        defer { loading = false }
-        guard var c = URLComponents(string: module.url ?? "") else { note = nil; return }
-        var q = c.queryItems ?? []
-        q.removeAll { $0.name == "view" }
-        q.append(URLQueryItem(name: "view", value: "4"))   // 4 = all sessions
-        c.queryItems = q
-        guard let u = c.url, let html = await MoodleAPI.shared.fetchHTML(u, userid: uid) else {
-            // No internet, or the web login expired: keep working from the last download
-            if OfflineSettings.enabled, let c: AttSaved = OfflineCache.loadObject(AttSaved.key(module.id)) {
-                summary = c.summary; savedAt = c.saved; note = nil; debugText = ""
-                submitLinks = []
-                return
-            }
-            let wait = MoodleAPI.shared.autologinWait
-            retryAfter = wait > 0 ? wait + 5 : 0
-            note = "Couldn't load your attendance." + (wait > 0
-                ? " Moodle allows one auto sign-in per 6 minutes. Trying again by itself in about \(Int(wait / 60) + 1) min (or pull down)."
-                : " Open any page in the Website tab to sign in, then pull down here to refresh.")
-            debugText = await DebugLog.shared.text()
-            return
-        }
-        retryAfter = 0; retries = 0
-        var s = MoodleAPI.shared.parseAttendance(html)
-        if s.rows.isEmpty && s.records.isEmpty {
-            note = "No attendance data found on the page."
-            debugText = await DebugLog.shared.text()
-            submitLinks = AttendanceSubmitParse.links(in: html, base: u)
-        } else {
-            // The "all sessions" view may not carry the totals; the course's normal attendance page does.
-            if s.maxPercent == nil || s.total == nil {
-                if let h = await MoodleAPI.shared.attendanceMobileContent(cmid: module.id, courseId: courseId, userid: uid) {
-                    s.mergeMax(from: MoodleAPI.shared.parseAttendance(h))
-                }
-            }
-            if s.maxPercent == nil || s.total == nil {
-                for v in ["5", ""] {   // 5 = all sessions (incl. future); "" = the page's default view
-                    guard var c2 = URLComponents(string: module.url ?? "") else { break }
-                    var q2 = c2.queryItems ?? []
-                    q2.removeAll { $0.name == "view" }
-                    if !v.isEmpty { q2.append(URLQueryItem(name: "view", value: v)) }
-                    c2.queryItems = q2
-                    if let u2 = c2.url, let h2 = await MoodleAPI.shared.fetchHTML(u2, userid: uid) {
-                        s.mergeMax(from: MoodleAPI.shared.parseAttendance(h2))
-                    }
-                    if s.maxPercent != nil || s.total != nil { break }
-                }
-            }
-            s.fillMax()
-            summary = s
-            savedAt = nil
-            if OfflineSettings.enabled { OfflineCache.saveObject(AttSaved.key(module.id), AttSaved(s)) }
-            debugText = s.maxPercent == nil
-                ? "Max possible not found. total=\(s.total.map(String.init) ?? "nil") taken=\(s.taken.map(String.init) ?? "nil") earned=\(s.earned.map { String($0) } ?? "nil") possible=\(s.possible.map { String($0) } ?? "nil")\n" + (await DebugLog.shared.text()) + "\nPage text: " + s.sample
-                : ""
-            await findSubmitLinks(html, base: u)
-        }
+    private func applySavedCopy() -> Bool {
+        guard OfflineSettings.enabled,
+              let c: AttSaved = OfflineCache.loadObject(AttSaved.key(module.id)) else { return false }
+        summary = c.summary
+        savedAt = c.saved
+        note = nil
+        debugText = ""
+        submitLinks = []
+        return true
     }
 
-    /// "Submit attendance" links: from the all-sessions page, else from the page's normal view
-    private func findSubmitLinks(_ html: String, base: URL) async {
-        var links = AttendanceSubmitParse.links(in: html, base: base)
-        if links.isEmpty, var c = URLComponents(string: module.url ?? "") {
-            c.queryItems = (c.queryItems ?? []).filter { $0.name != "view" }
-            if let u = c.url, let h = await MoodleAPI.shared.fetchHTML(u, userid: uid, allowAutologin: false) {
-                links = AttendanceSubmitParse.links(in: h, base: u)
-            }
+    private func loadSummary(force: Bool = false) async {
+        defer { loading = false }
+
+        if !force, let hit = AttendancePreloader.shared.fresh(module.id, userid: uid) {
+            retryAfter = 0; retries = 0
+            summary = hit.summary
+            submitLinks = hit.submitLinks
+            debugText = hit.debugText
+            note = hit.note
+            savedAt = nil
+            return
         }
-        submitLinks = links
+
+        if !OfflineNet.shared.online {
+            if !applySavedCopy() {
+                note = "You're offline and there's no saved copy of this attendance yet."
+            }
+            return
+        }
+
+        let waitLimit = OfflineQuality.shared.waitLimit
+        let fallbackTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(waitLimit * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            if summary == nil { _ = applySavedCopy() }
+        }
+        defer { fallbackTask.cancel() }
+
+        if let res = await AttendancePreloader.shared.fetch(module: module, courseId: courseId, userid: uid, force: force) {
+            retryAfter = 0; retries = 0
+            summary = res.summary
+            submitLinks = res.submitLinks
+            debugText = res.debugText
+            note = res.note
+            savedAt = nil
+            return
+        }
+
+        if applySavedCopy() { return }
+        let wait = MoodleAPI.shared.autologinWait
+        retryAfter = wait > 0 ? wait + 5 : 0
+        note = "Couldn't load your attendance." + (wait > 0
+            ? " Moodle allows one auto sign-in per 6 minutes. Trying again by itself in about \(Int(wait / 60) + 1) min (or pull down)."
+            : " Open any page in the Website tab to sign in, then pull down here to refresh.")
+        debugText = await DebugLog.shared.text()
     }
 }
 
@@ -1059,9 +1175,6 @@ struct AssignmentView: View {
                 if let error { Text(error).font(Theme.font(.footnote)).foregroundColor(Theme.muted) }
                 if let a = assign {
                     infoCard(a)
-                    if uid > 0 && !AssignItem(a: a, courseId: courseId, courseName: "", status: status).submitted {
-                        AssignmentMarkMenu(key: AssignmentMark.key(uid: uid, id: a.id))
-                    }
                     if let intro = a.intro?.linkedText, !intro.characters.isEmpty {
                         Text(intro).foregroundColor(Theme.txt).tint(Theme.accent)
                             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -1155,7 +1268,12 @@ struct AssignmentView: View {
     private func infoCard(_ a: Assign) -> some View {
         let grading = (status?.lastattempt?.gradingstatus ?? "-")
             .replacingOccurrences(of: "notgraded", with: "Not graded").capitalized
-        var submission = (subStatus.isEmpty ? "-" : subStatus).capitalized
+        var submission: String
+        if subStatus.lowercased() == "new" || (status != nil && subStatus.isEmpty) {
+            submission = "Not Submitted"
+        } else {
+            submission = (subStatus.isEmpty ? "-" : subStatus).capitalized
+        }
         if let t = status?.lastattempt?.shown?.timemodified, t > 0, ["submitted", "draft"].contains(subStatus) {
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
@@ -1163,10 +1281,22 @@ struct AssignmentView: View {
             submission = (subStatus == "draft" ? "Draft saved on " : "Submitted on ")
                 + f.string(from: Date(timeIntervalSince1970: TimeInterval(t)))
         }
+        let showMarkMenu = uid > 0 && !AssignItem(a: a, courseId: courseId, courseName: "", status: status).submitted
         let grade = status?.feedback?.gradefordisplay ?? ""
         return VStack(alignment: .leading, spacing: 0) {
             infoRow("Due", fmt(a.duedate))
-            infoRow("Submission status", submission)
+            HStack(alignment: .top) {
+                Text("Submission status").foregroundColor(Theme.muted).frame(width: 130, alignment: .leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(submission).foregroundColor(Theme.txt)
+                    if showMarkMenu {
+                        AssignmentMarkMenu(key: AssignmentMark.key(uid: uid, id: a.id))
+                    }
+                }
+                Spacer()
+            }
+            .padding(14)
+            .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
             infoRow("Grading status", grading)
             if !grade.isEmpty { infoRow("Grade", grade.plainText) }
         }
@@ -1743,12 +1873,9 @@ private struct AssignmentMarkMenu: View {
             }
             if !value.isEmpty { Button("Clear mark") { set("") } }
         } label: {
-            Label(value.isEmpty ? "Mark as done" : value,
-                  systemImage: value.isEmpty ? "circle" : "checkmark.circle.fill")
-                .font(Theme.font(.subheadline).weight(.semibold))
+            Text(value.isEmpty ? "Mark as done" : value)
+                .font(Theme.font(.subheadline).weight(.medium))
                 .foregroundColor(value.isEmpty ? Theme.accent : Tone.green)
-                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                .glowCard()
         }
     }
 

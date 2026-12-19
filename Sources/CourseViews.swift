@@ -209,6 +209,7 @@ struct CourseContentView: View {
     var course: Course? = nil
     var onModules: ([Module]) -> Void = { _ in }       // every activity of the course (the parent looks for Group Selection)
     var onScroll: (CGFloat) -> Void = { _ in }
+    @EnvironmentObject var app: AppState
     @State private var sections: [CourseSection] = []
     @State private var loading = true
     @State private var error: String?
@@ -250,7 +251,11 @@ struct CourseContentView: View {
     private func load() async {
         do {
             sections = try await MoodleAPI.shared.call("core_course_get_contents", ["courseid": courseId])
-            onModules(sections.flatMap(\.modules))
+            let mods = sections.flatMap(\.modules)
+            onModules(mods)
+            if let uid = app.site?.userid, uid > 0 {
+                AttendancePreloader.shared.warm(modules: mods, courseId: courseId, userid: uid)
+            }
         } catch {
             if !(error is CancellationError) { self.error = error.localizedDescription }
         }

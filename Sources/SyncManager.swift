@@ -37,6 +37,10 @@ struct SyncStudy: Codable {
     var student: String
     var concentration: String?      // the field-elective area chosen once, e.g. "Artificial Intelligence"
 }
+struct SyncAttMarks: Codable {
+    var updated: Int64
+    var marks: [String: String]
+}
 struct SyncDoc: Codable {
     var version = 1
     var todos: [SyncTodo] = []
@@ -44,6 +48,7 @@ struct SyncDoc: Codable {
     var pins: SyncList?
     var subj: [String: SyncList] = [:]
     var study: SyncStudy?
+    var attMarks: SyncAttMarks?
 
     init() {}
     init(from d: Decoder) throws {
@@ -54,6 +59,7 @@ struct SyncDoc: Codable {
         pins = try c.decodeIfPresent(SyncList.self, forKey: .pins)
         subj = try c.decodeIfPresent([String: SyncList].self, forKey: .subj) ?? [:]
         study = try? c.decodeIfPresent(SyncStudy.self, forKey: .study)     // an unreadable plan never blocks the rest
+        attMarks = try? c.decodeIfPresent(SyncAttMarks.self, forKey: .attMarks)
     }
 }
 
@@ -172,6 +178,7 @@ final class SyncManager: ObservableObject {
         for (cid, list) in lib.bySubject { d.subj[cid] = SyncList(updated: ms(lib.subjectUpdated[cid] ?? Date(timeIntervalSince1970: 1)), list: list) }
         for (cid, at) in lib.subjectUpdated where d.subj[cid] == nil { d.subj[cid] = SyncList(updated: ms(at), list: []) }
         d.study = StudyPlanStore.shared.syncSnapshot
+        d.attMarks = AttMarkStore.syncSnapshot
         return d
     }
 
@@ -235,6 +242,15 @@ final class SyncManager: ObservableObject {
         case let (nil, r?): out.study = r; applyLocal = true
         default: break
         }
+
+        switch (local.attMarks, remote.attMarks) {
+        case let (l?, r?):
+            if r.updated > l.updated { out.attMarks = r; applyLocal = true }
+            else { out.attMarks = l; if l.updated > r.updated { push = true } }
+        case let (l?, nil): out.attMarks = l; push = true
+        case let (nil, r?): out.attMarks = r; applyLocal = true
+        default: break
+        }
         return (out, applyLocal, push)
     }
 
@@ -252,6 +268,7 @@ final class SyncManager: ObservableObject {
         lib.applySync(pins: doc.pins.map { ($0.list, fromMs($0.updated)) },
                       subjects: doc.subj.mapValues { ($0.list, fromMs($0.updated)) })
         if let s = doc.study { StudyPlanStore.shared.applySync(s) }
+        if let a = doc.attMarks { AttMarkStore.applySync(a) }
         NotificationCenter.default.post(name: .syncApplied, object: nil)
     }
 

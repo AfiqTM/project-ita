@@ -142,9 +142,8 @@ enum AttendanceSync {
         entries.sort { $0.item.name.localizedCaseInsensitiveCompare($1.item.name) == .orderedAscending }
         let items = entries.map { $0.item }
 
-        // Offline support: also keep each subject's full attendance page for use with no internet
-        // (on the same ~3-day schedule as the other offline downloads)
-        if OfflineSettings.enabled && OfflineNet.shared.canDownload && OfflinePrefetch.attendanceCopiesDue() {
+        // Offline support: also keep each subject's full attendance page up-to-date for instant/offline viewing
+        if OfflineSettings.enabled && OfflineNet.shared.canDownload {
             var all = true
             for (c, m) in found where currentIDs.contains(c.id) {
                 if await api.saveAttendanceCopy(m, courseId: c.id, uid: userid) == false { all = false; break }   // no web session: stop, try again next time
