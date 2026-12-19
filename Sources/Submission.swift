@@ -1316,7 +1316,7 @@ struct AssignmentView: View {
                         NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(f.filename ?? "File")
-                                    .font(Theme.read(.subheadline))
+                                    .font(Theme.font(.body))
                                     .foregroundColor(Theme.accent)
                                     .multilineTextAlignment(.leading)
                                     .lineLimit(2)
@@ -1420,7 +1420,7 @@ struct AssignmentView: View {
                                 NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(f.filename ?? "File")
-                                            .font(Theme.read(.subheadline))
+                                            .font(Theme.font(.body))
                                             .foregroundColor(Theme.accent)
                                             .multilineTextAlignment(.leading)
                                             .lineLimit(2)
@@ -1686,7 +1686,7 @@ struct AssignmentView: View {
         ForEach(picked, id: \.self) { u in
             HStack(spacing: 10) {
                 Text(u.lastPathComponent)
-                    .font(Theme.read(.subheadline))
+                    .font(Theme.font(.body))
                     .foregroundColor(Theme.txt)
                     .lineLimit(1)
                 Spacer()
@@ -1776,7 +1776,7 @@ struct AssignmentView: View {
             HStack(spacing: 12) {
                 NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
                     Text(f.filename ?? "File")
-                        .font(Theme.read(.subheadline))
+                        .font(Theme.font(.body))
                         .foregroundColor(Theme.txt)
                         .multilineTextAlignment(.leading)
                         .lineLimit(2)
@@ -1797,7 +1797,7 @@ struct AssignmentView: View {
             if let s = f.fileurl, let u = MoodleAPI.shared.fileURL(s), !removed {
                 NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
                     Text(f.filename ?? "File")
-                        .font(Theme.read(.subheadline))
+                        .font(Theme.font(.body))
                         .foregroundColor(Theme.txt)
                         .multilineTextAlignment(.leading)
                         .lineLimit(2)
@@ -1807,7 +1807,7 @@ struct AssignmentView: View {
                 .buttonStyle(.plain)
             } else {
                 Text(f.filename ?? "File")
-                    .font(Theme.read(.subheadline))
+                    .font(Theme.font(.body))
                     .strikethrough()
                     .foregroundColor(Theme.muted)
                     .lineLimit(1)
