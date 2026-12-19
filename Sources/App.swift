@@ -91,6 +91,7 @@ final class AppState: ObservableObject {
         OfflineFileStore.shared.clearAll()
         OfflineQueue.shared.clear()
         OfflineMonitor.shared.usingCache = false
+        ActivityCache.shared.clear()
         WKWebsiteDataStore.default().removeData(
             ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
             modifiedSince: .distantPast) {}

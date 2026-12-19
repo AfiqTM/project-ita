@@ -297,6 +297,9 @@ final class AssignmentsModel: ObservableObject {
                 out.append(contentsOf: part)
             }
             items = marked(out, uid: uid)
+            for item in out {
+                ActivityCache.shared.storeAssign(cmid: item.a.cmid, assign: item.a, status: item.status, graderName: nil)
+            }
             if !OfflineCache.cacheOnly {
                 NotificationManager.shared.scheduleAssignments(items)   // not from the first paint: statuses may be missing
                 syncWidget()

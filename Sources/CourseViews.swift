@@ -256,6 +256,12 @@ struct CourseContentView: View {
             if let uid = app.site?.userid, uid > 0 {
                 AttendancePreloader.shared.warm(modules: mods, courseId: courseId, userid: uid)
             }
+            if mods.contains(where: { $0.modname == "assign" }) {
+                Task { await ActivityCache.shared.warmAssigns(courseId: courseId) }
+            }
+            if mods.contains(where: { $0.modname == "quiz" }) {
+                Task { await ActivityCache.shared.warmQuizzes(courseId: courseId) }
+            }
         } catch {
             if !(error is CancellationError) { self.error = error.localizedDescription }
         }

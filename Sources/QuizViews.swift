@@ -11,15 +11,30 @@ struct QuizView: View {
     @State private var quiz: QuizInfo?
     @State private var accessInfo: QuizAccessInfo?
     @State private var attemptAccessInfo: QuizAttemptAccessInfo?
-    @State private var attempts: [QuizAttempt] = []
+    @State private var attempts: [QuizAttempt]
     @State private var bestGrade: QuizBestGradeResp?
     @State private var feedback: QuizFeedbackResp?
-    @State private var loading = true
+    @State private var loading: Bool
+    @State private var ready: Bool
     @State private var busy = false
     @State private var error: String?
 
     @State private var preflightContext: QuizPreflightContext?
     @State private var activeSession: QuizActiveSession?
+
+    init(courseId: Int, module: Module) {
+        self.courseId = courseId
+        self.module = module
+        let snap = ActivityCache.shared.quizSnapshot(cmid: module.id)
+        _quiz = State(initialValue: snap?.quiz)
+        _accessInfo = State(initialValue: snap?.accessInfo)
+        _attemptAccessInfo = State(initialValue: snap?.attemptAccessInfo)
+        _attempts = State(initialValue: snap?.attempts ?? [])
+        _bestGrade = State(initialValue: snap?.bestGrade)
+        _feedback = State(initialValue: snap?.feedback)
+        _loading = State(initialValue: snap == nil)
+        _ready = State(initialValue: snap != nil)
+    }
 
     private var uid: Int { app.site?.userid ?? 0 }
 
@@ -53,7 +68,7 @@ struct QuizView: View {
                     .modifier(QuizCardModifier(radius: 14, border: Tone.amber.opacity(0.28)))
                 }
 
-                if let quiz {
+                if ready, let quiz {
                     restrictionsBanner
 
                     if let best = bestGrade, best.hasgrade?.value == true, let gradeVal = best.grade?.value {
@@ -80,7 +95,7 @@ struct QuizView: View {
 
                     primaryActionSection(quiz)
                 } else if loading {
-                    ProgressView().tint(Theme.accent).frame(maxWidth: .infinity).padding(.vertical, 32)
+                    QuizSkeletonView()
                 } else if error == nil {
                     Text("Quiz details aren't available yet.")
                         .font(Theme.font(.subheadline))
@@ -505,39 +520,112 @@ struct QuizView: View {
     // MARK: Actions & Loading
 
     private func load() async {
+        let wasReady = ready
         do {
-            let list = try await MoodleAPI.shared.quizList(courseId: courseId)
-            let matched = list.first(where: { $0.coursemodule == module.id })
-                ?? list.first(where: { $0.id == module.instance })
-            guard let found = matched else {
+            let knownQuizId = quiz?.id
+                ?? ActivityCache.shared.warmedQuiz(cmid: module.id, instance: module.instance)?.id
+                ?? module.instance
+
+            let found: QuizInfo?
+            var freshAccess: QuizAccessInfo?
+            var freshAttemptAccess: QuizAttemptAccessInfo?
+            var freshAttempts: [QuizAttempt] = []
+            var freshBestGrade: QuizBestGradeResp?
+
+            if let qid = knownQuizId {
+                async let listReq = MoodleAPI.shared.quizList(courseId: courseId)
+                async let aInfoReq = MoodleAPI.shared.quizAccessInfo(quizId: qid)
+                async let attInfoReq = MoodleAPI.shared.quizAttemptAccessInfo(quizId: qid, attemptId: 0)
+                async let attListReq = MoodleAPI.shared.quizUserAttempts(quizId: qid, userid: uid)
+                async let bGradeReq = MoodleAPI.shared.quizBestGrade(quizId: qid, userid: uid)
+
+                let list = try await listReq
+                found = list.first(where: { $0.coursemodule == module.id })
+                    ?? list.first(where: { $0.id == module.instance })
+
+                if let f = found, f.id == qid {
+                    freshAccess = try? await aInfoReq
+                    freshAttemptAccess = try? await attInfoReq
+                    freshAttempts = (try? await attListReq) ?? []
+                    freshBestGrade = try? await bGradeReq
+                } else if let f = found {
+                    async let a2 = MoodleAPI.shared.quizAccessInfo(quizId: f.id)
+                    async let att2 = MoodleAPI.shared.quizAttemptAccessInfo(quizId: f.id, attemptId: 0)
+                    async let list2 = MoodleAPI.shared.quizUserAttempts(quizId: f.id, userid: uid)
+                    async let bg2 = MoodleAPI.shared.quizBestGrade(quizId: f.id, userid: uid)
+                    freshAccess = try? await a2
+                    freshAttemptAccess = try? await att2
+                    freshAttempts = (try? await list2) ?? []
+                    freshBestGrade = try? await bg2
+                }
+            } else {
+                let list = try await MoodleAPI.shared.quizList(courseId: courseId)
+                found = list.first(where: { $0.coursemodule == module.id })
+                    ?? list.first(where: { $0.id == module.instance })
+                if let f = found {
+                    async let aInfo = MoodleAPI.shared.quizAccessInfo(quizId: f.id)
+                    async let attInfo = MoodleAPI.shared.quizAttemptAccessInfo(quizId: f.id, attemptId: 0)
+                    async let attList = MoodleAPI.shared.quizUserAttempts(quizId: f.id, userid: uid)
+                    async let bGrade = MoodleAPI.shared.quizBestGrade(quizId: f.id, userid: uid)
+                    freshAccess = try? await aInfo
+                    freshAttemptAccess = try? await attInfo
+                    freshAttempts = (try? await attList) ?? []
+                    freshBestGrade = try? await bGrade
+                }
+            }
+
+            guard let found else {
                 loading = false
+                ready = false
                 return
             }
-            quiz = found
+
             MoodleAPI.shared.quizView(quizId: found.id)
 
-            async let aInfo = MoodleAPI.shared.quizAccessInfo(quizId: found.id)
-            async let attInfo = MoodleAPI.shared.quizAttemptAccessInfo(quizId: found.id, attemptId: 0)
-            async let attList = MoodleAPI.shared.quizUserAttempts(quizId: found.id, userid: uid)
-            async let bGrade = MoodleAPI.shared.quizBestGrade(quizId: found.id, userid: uid)
-
-            accessInfo = try? await aInfo
-            attemptAccessInfo = try? await attInfo
-            attempts = (try? await attList) ?? []
-            bestGrade = try? await bGrade
-
-            if bestGrade?.hasgrade?.value == true, let g = bestGrade?.grade?.value {
-                feedback = try? await MoodleAPI.shared.quizFeedback(quizId: found.id, grade: g)
+            let freshFeedback: QuizFeedbackResp?
+            if freshBestGrade?.hasgrade?.value == true, let g = freshBestGrade?.grade?.value {
+                freshFeedback = try? await MoodleAPI.shared.quizFeedback(quizId: found.id, grade: g)
             } else {
-                feedback = nil
+                freshFeedback = nil
             }
-            error = nil
+
+            let commit = {
+                quiz = found
+                accessInfo = freshAccess
+                attemptAccessInfo = freshAttemptAccess
+                attempts = freshAttempts
+                bestGrade = freshBestGrade
+                feedback = freshFeedback
+                error = nil
+                loading = false
+                ready = true
+            }
+            if wasReady {
+                commit()
+            } else {
+                withAnimation(.easeOut(duration: 0.18)) { commit() }
+            }
+
+            ActivityCache.shared.storeQuiz(
+                cmid: module.id,
+                snapshot: ActivityCache.QuizSnapshot(
+                    quiz: found,
+                    accessInfo: freshAccess,
+                    attemptAccessInfo: freshAttemptAccess,
+                    attempts: freshAttempts,
+                    bestGrade: freshBestGrade,
+                    feedback: freshFeedback,
+                    updatedAt: Date()
+                )
+            )
         } catch {
             if !(error is CancellationError) {
-                self.error = error.localizedDescription
+                if !ready || !isOfflineError(error) {
+                    self.error = error.localizedDescription
+                }
+                loading = false
             }
         }
-        loading = false
     }
 
     private func prepareAttempt(quiz: QuizInfo, resume: QuizAttempt?) async {

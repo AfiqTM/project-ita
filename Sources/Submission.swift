@@ -1097,23 +1097,51 @@ struct AssignmentView: View {
     @EnvironmentObject var app: AppState
     @State private var assign: Assign?
     @State private var status: StatusResp?
-    @State private var loading = true
+    @State private var loading: Bool
+    @State private var ready: Bool
     @State private var error: String?
     @State private var message: String?
-    @State private var text = ""
-    @State private var textLoaded = false
+    @State private var text: String
+    @State private var textLoaded: Bool
     @State private var picked: [URL] = []
     @State private var removedFiles: Set<String> = []
     @State private var showPicker = false
     @State private var confirmRemove = false
     @ObservedObject private var queue = OfflineQueue.shared
     @State private var busy = false
-    @State private var introFiles: [IntroFile] = []      // files the lecturer attached to the assignment
+    @State private var introFiles: [IntroFile]      // files the lecturer attached to the assignment
     @State private var showShare = false
     @State private var sharePick: SharePick?             // submitted / feedback files being shared (picker sheet)
-    @State private var graderName: String? = nil
+    @State private var graderName: String?
     /// Offline and nothing saved about this assignment yet: a basic form (text + files) is shown so it can still be queued
     @State private var limited = false
+
+    init(courseId: Int, module: Module) {
+        self.courseId = courseId
+        self.module = module
+        let snap = ActivityCache.shared.assignSnapshot(cmid: module.id)
+        _assign = State(initialValue: snap?.assign)
+        _status = State(initialValue: snap?.status)
+        _introFiles = State(initialValue: snap?.assign.introattachments ?? [])
+        _graderName = State(initialValue: snap?.graderName)
+        _loading = State(initialValue: snap == nil)
+        _ready = State(initialValue: snap != nil)
+        if let snap {
+            if let q = OfflineQueue.shared.job(for: snap.assign.id), q.kind == .save, let qt = q.text {
+                _text = State(initialValue: qt)
+                _textLoaded = State(initialValue: true)
+            } else if let t = Self.extractText(snap.status) {
+                _text = State(initialValue: t.plainText)
+                _textLoaded = State(initialValue: true)
+            } else {
+                _text = State(initialValue: "")
+                _textLoaded = State(initialValue: false)
+            }
+        } else {
+            _text = State(initialValue: "")
+            _textLoaded = State(initialValue: false)
+        }
+    }
 
     private var uid: Int { app.site?.userid ?? 0 }
 
@@ -1214,7 +1242,7 @@ struct AssignmentView: View {
     private var canEdit: Bool { status?.lastattempt?.canedit?.value ?? true }
     private var hasSubmission: Bool { ["draft", "submitted", "reopened"].contains(subStatus) }
 
-    private func savedText(_ s: StatusResp?) -> String? {
+    private static func extractText(_ s: StatusResp?) -> String? {
         let plugins = s?.lastattempt?.shown?.plugins ?? []
         for p in plugins where p.type == "onlinetext" {
             if let t = p.editorfields?.first?.text { return t }
@@ -1226,7 +1254,7 @@ struct AssignmentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let error { Text(error).font(Theme.font(.footnote)).foregroundColor(Theme.muted) }
-                if let a = assign {
+                if ready, let a = assign {
                     progressCard(a)
                     if let intro = a.intro?.linkedText, !intro.characters.isEmpty {
                         Text(intro).foregroundColor(Theme.txt).tint(Theme.accent)
@@ -1240,6 +1268,8 @@ struct AssignmentView: View {
                     QueuedNote(assignId: a.id)
                     if limited { limitedNote }
                     submissionCard(a)
+                } else if loading {
+                    AssignSkeletonView()
                 }
                 NavigationLink {
                     WebActivityView(url: URL(string: module.url ?? "") ?? Site.url, title: module.name)
@@ -1247,7 +1277,6 @@ struct AssignmentView: View {
                     Text("Open on website").font(Theme.font(.subheadline)).foregroundColor(Theme.accent)
                 }
                 .padding(.top, 2)
-                if loading { ProgressView().tint(Theme.accent).frame(maxWidth: .infinity) }
             }
             .padding(16)
         }
@@ -1326,12 +1355,6 @@ struct AssignmentView: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(AssignCardModifier())
-    }
-
-    private func loadIntroFiles() async {
-        let r: IntroResp? = try? await MoodleAPI.shared.call(
-            "mod_assign_get_assignments", ["courseids": [courseId]])
-        introFiles = r?.courses.first?.assignments.first { $0.cmid == module.id }?.introattachments ?? []
     }
 
     // ---- feedback card ----
@@ -1884,77 +1907,118 @@ struct AssignmentView: View {
         busy = false
     }
 
+    private func resolveGraderName(from s: StatusResp?) async -> String? {
+        guard let gid = s?.feedback?.grade?.grader, gid > 0 else { return nil }
+        if let cached = ActivityCache.shared.graderName(for: gid) { return cached }
+        if let users: [Person] = try? await MoodleAPI.shared.call(
+            "core_user_get_users_by_field", ["field": "id", "values": [gid]]),
+           let person = users.first {
+            ActivityCache.shared.storeGraderName(person.displayName, for: gid)
+            return person.displayName
+        }
+        return nil
+    }
+
     private func loadStatus(_ a: Assign) async {
         let s: StatusResp? = try? await MoodleAPI.shared.call(
             "mod_assign_get_submission_status",
             ["assignid": a.id, "userid": uid])
+        let resolvedGrader = await resolveGraderName(from: s)
         status = s
+        if let resolvedGrader { graderName = resolvedGrader }
         if !textLoaded {
             // text typed while offline and still waiting to be sent takes priority over the site's copy
             if let q = queue.job(for: a.id), q.kind == .save, let qt = q.text { text = qt }
-            else if let t = savedText(s) { text = t.plainText }
+            else if let t = Self.extractText(s) { text = t.plainText }
             textLoaded = true
         }
-        if let gid = s?.feedback?.grade?.grader, gid > 0 {
-            if let users: [Person] = try? await MoodleAPI.shared.call(
-                "core_user_get_users_by_field", ["field": "id", "values": [gid]]),
-               let person = users.first {
-                graderName = person.displayName
-            }
-        }
+        ActivityCache.shared.storeAssign(cmid: module.id, assign: a, status: s, graderName: resolvedGrader ?? graderName)
     }
 
     private func load() async {
+        let wasReady = ready
         do {
-            let r: AssignResp = try await MoodleAPI.shared.call(
-                "mod_assign_get_assignments", ["courseids": [courseId]])
-            assign = r.courses.first?.assignments.first { $0.cmid == module.id }
-            limited = false
-            error = nil
-            if let a = assign { await loadStatus(a) }
-            await loadIntroFiles()
+            let knownId = assign?.id ?? ActivityCache.shared.warmedAssign(cmid: module.id)?.id ?? module.instance
+            let matched: Assign?
+            var freshStatus: StatusResp?
+
+            if let aid = knownId, uid > 0 {
+                async let assignReq: AssignResp = MoodleAPI.shared.call(
+                    "mod_assign_get_assignments", ["courseids": [courseId]])
+                async let statusReq: StatusResp? = try? await MoodleAPI.shared.call(
+                    "mod_assign_get_submission_status", ["assignid": aid, "userid": uid])
+                let r = try await assignReq
+                matched = r.courses.first?.assignments.first { $0.cmid == module.id }
+                freshStatus = await statusReq
+                if let m = matched, m.id != aid {
+                    freshStatus = try? await MoodleAPI.shared.call(
+                        "mod_assign_get_submission_status", ["assignid": m.id, "userid": uid])
+                }
+            } else {
+                let r: AssignResp = try await MoodleAPI.shared.call(
+                    "mod_assign_get_assignments", ["courseids": [courseId]])
+                matched = r.courses.first?.assignments.first { $0.cmid == module.id }
+                if let m = matched, uid > 0 {
+                    freshStatus = try? await MoodleAPI.shared.call(
+                        "mod_assign_get_submission_status", ["assignid": m.id, "userid": uid])
+                }
+            }
+
+            let freshGrader = await resolveGraderName(from: freshStatus)
+            let commit = {
+                assign = matched
+                if freshStatus != nil || !wasReady {
+                    status = freshStatus
+                }
+                introFiles = matched?.introattachments ?? []
+                if let freshGrader { graderName = freshGrader }
+                if !textLoaded, let m = matched {
+                    if let q = queue.job(for: m.id), q.kind == .save, let qt = q.text { text = qt }
+                    else if let t = Self.extractText(freshStatus ?? status) { text = t.plainText }
+                    textLoaded = true
+                }
+                limited = false
+                error = nil
+                loading = false
+                ready = matched != nil
+            }
+            if wasReady {
+                commit()
+            } else {
+                withAnimation(.easeOut(duration: 0.18)) { commit() }
+            }
+            if let m = matched {
+                ActivityCache.shared.storeAssign(cmid: module.id, assign: m, status: freshStatus ?? status, graderName: freshGrader ?? graderName)
+            }
         } catch {
             if !(error is CancellationError) {
-                if assign == nil, isOfflineError(error), OfflineSettings.enabled, let f = fallbackAssign() {
+                if !ready, assign == nil, isOfflineError(error), OfflineSettings.enabled, let f = fallbackAssign() {
                     // no internet and nothing saved: basic form, so the submission can still be queued
-                    assign = f
-                    limited = true
-                    self.error = nil
-                    if !textLoaded {
-                        if let q = queue.job(for: f.id), q.kind == .save, let qt = q.text { text = qt }
-                        textLoaded = true
+                    let commit = {
+                        assign = f
+                        limited = true
+                        self.error = nil
+                        if !textLoaded {
+                            if let q = queue.job(for: f.id), q.kind == .save, let qt = q.text { text = qt }
+                            textLoaded = true
+                        }
+                        loading = false
+                        ready = true
                     }
+                    withAnimation(.easeOut(duration: 0.18)) { commit() }
                 } else {
-                    self.error = error.localizedDescription
+                    if !ready || !isOfflineError(error) {
+                        self.error = error.localizedDescription
+                    }
+                    loading = false
                 }
             }
         }
-        loading = false
     }
 }
 
 
-// MARK: - Lecturer attachments + share
-
-// Only the bits of mod_assign_get_assignments needed for the lecturer's attached files
-// (decoded separately so the existing Assign model stays untouched).
-struct IntroFile: Decodable, Identifiable {
-    let filename: String?
-    let fileurl: String?
-    let filesize: Int?
-    let timemodified: Int?
-    var id: String { fileurl ?? filename ?? "file" }
-}
-struct IntroResp: Decodable {
-    struct Course: Decodable {
-        struct A: Decodable {
-            let cmid: Int
-            let introattachments: [IntroFile]?
-        }
-        let assignments: [A]
-    }
-    let courses: [Course]
-}
+// MARK: - Share
 
 // Share icon in a themed tile (48pt = easy to tap). `tile: false` draws just the icon (same tap area).
 struct ShareButtonLabel: View {

@@ -502,6 +502,13 @@ struct AssignCourse: Decodable {
     let shortname: String?
     let assignments: [Assign]
 }
+struct IntroFile: Decodable, Identifiable {
+    let filename: String?
+    let fileurl: String?
+    let filesize: Int?
+    let timemodified: Int?
+    var id: String { fileurl ?? filename ?? "file" }
+}
 struct AssignCfg: Decodable { let subtype: String?; let plugin: String?; let name: String?; let value: String? }
 struct Assign: Decodable, Identifiable {
     let id: Int
@@ -509,6 +516,7 @@ struct Assign: Decodable, Identifiable {
     let name: String
     let duedate: Int?
     let intro: String?
+    let introattachments: [IntroFile]?
     let submissiondrafts: Int?
     let configs: [AssignCfg]?
     func cfg(_ plugin: String, _ name: String) -> String? {
