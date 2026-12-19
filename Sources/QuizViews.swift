@@ -76,9 +76,7 @@ struct QuizView: View {
                         introFilesCard(files)
                     }
 
-                    if !sortedAttempts.isEmpty {
-                        attemptsCard(quiz)
-                    }
+                    attemptsCard(quiz)
 
                     primaryActionSection(quiz)
                 } else if loading {
@@ -209,11 +207,13 @@ struct QuizView: View {
     }
 
     @ViewBuilder private var restrictionsBanner: some View {
-        let preventReasons = Array(Set(
-            ((accessInfo?.preventaccessreasons ?? []) + (attemptAccessInfo?.preventnewattemptreasons ?? []))
-                .map { $0.plainText }
-                .filter { !$0.isEmpty }
-        )).sorted()
+        let accessReasons = (accessInfo?.preventaccessreasons ?? [])
+            .map { $0.plainText }
+            .filter { !$0.isEmpty }
+        let newAttemptReasons = inProgressAttempt == nil
+            ? (attemptAccessInfo?.preventnewattemptreasons ?? []).map { $0.plainText }.filter { !$0.isEmpty }
+            : []
+        let preventReasons = Array(Set(accessReasons + newAttemptReasons)).sorted()
         let seb = accessInfo?.requiresSEB == true
         let noQuestions = quiz?.hasquestions == 0
 
@@ -254,6 +254,18 @@ struct QuizView: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .modifier(QuizCardModifier(radius: 14, border: accentColor.opacity(0.28)))
+        } else if inProgressAttempt != nil || canStartNewAttempt {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "checkmark.circle")
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundColor(Tone.green)
+                Text("This quiz is open for attempts.")
+                    .font(Theme.font(.subheadline).weight(.semibold))
+                    .foregroundColor(Theme.txt)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(QuizCardModifier(radius: 14))
         }
     }
 
@@ -321,30 +333,48 @@ struct QuizView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 8)
 
-            ForEach(Array(sortedAttempts.enumerated()), id: \.element.id) { idx, att in
-                let isFirst = idx == 0
-                let isLast = idx == sortedAttempts.count - 1
-                let canReview = (accessInfo?.canreviewmyattempts?.value ?? true) && att.isFinished
-                if canReview {
-                    NavigationLink {
-                        QuizReviewView(attemptId: att.id, quiz: quiz, title: quiz.name)
-                    } label: {
-                        attemptRow(att, quiz: quiz, showChevron: true, isFirst: isFirst, isLast: isLast)
+            if sortedAttempts.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("No attempts yet")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(Theme.txt)
+                    Text("You haven't attempted this quiz. Your grade will appear here after your first attempt.")
+                        .font(Theme.font(.caption))
+                        .foregroundColor(Theme.muted)
+                        .lineSpacing(2)
+                        .padding(.top, 4)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 4)
+                .padding(.bottom, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ForEach(Array(sortedAttempts.enumerated()), id: \.element.id) { idx, att in
+                    let isFirst = idx == 0
+                    let isLast = idx == sortedAttempts.count - 1
+                    let canReview = (accessInfo?.canreviewmyattempts?.value ?? true) && att.isFinished
+                    if canReview {
+                        NavigationLink {
+                            QuizReviewView(attemptId: att.id, quiz: quiz, title: quiz.name)
+                        } label: {
+                            attemptRow(att, quiz: quiz, showChevron: true, isFirst: isFirst, isLast: isLast)
+                        }
+                        .buttonStyle(.plain)
+                    } else if att.isInProgress {
+                        Button {
+                            Task { await prepareAttempt(quiz: quiz, resume: att) }
+                        } label: {
+                            attemptRow(att, quiz: quiz, showChevron: true, isFirst: isFirst, isLast: isLast)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(busy)
+                    } else {
+                        attemptRow(att, quiz: quiz, showChevron: false, isFirst: isFirst, isLast: isLast)
                     }
-                    .buttonStyle(.plain)
-                } else if att.isInProgress {
-                    Button {
-                        Task { await prepareAttempt(quiz: quiz, resume: att) }
-                    } label: {
-                        attemptRow(att, quiz: quiz, showChevron: true, isFirst: isFirst, isLast: isLast)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(busy)
-                } else {
-                    attemptRow(att, quiz: quiz, showChevron: false, isFirst: isFirst, isLast: isLast)
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(QuizCardModifier(radius: 14))
     }
 
@@ -413,37 +443,63 @@ struct QuizView: View {
 
     @ViewBuilder private func primaryActionSection(_ quiz: QuizInfo) -> some View {
         if let active = inProgressAttempt {
-            Button {
-                Task { await prepareAttempt(quiz: quiz, resume: active) }
-            } label: {
-                HStack {
-                    if busy { ProgressView().tint(Theme.onAccent) }
-                    Text(active.isOverdue ? "Finish overdue attempt" : "Continue your attempt")
-                        .fontWeight(.semibold)
+            VStack(spacing: 10) {
+                Button {
+                    Task { await prepareAttempt(quiz: quiz, resume: active) }
+                } label: {
+                    HStack {
+                        if busy { ProgressView().tint(Theme.onAccent) }
+                        Text(active.isOverdue ? "Finish overdue attempt" : "Continue your attempt")
+                            .fontWeight(.bold)
+                    }
+                    .font(Theme.font(.body).weight(.bold))
+                    .foregroundColor(Theme.onAccent)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(Theme.accent)
+                    .clipShape(Capsule())
                 }
-                .foregroundColor(Theme.onAccent)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(Theme.accent)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .disabled(busy)
+
+                if let limit = quiz.formattedTimeLimit {
+                    Text("Time limit \(limit). The timer starts when you begin and the attempt is submitted automatically when time runs out.")
+                        .font(Theme.font(.caption))
+                        .foregroundColor(Theme.muted)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(2)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 8)
+                }
             }
-            .disabled(busy)
         } else if canStartNewAttempt {
-            Button {
-                Task { await prepareAttempt(quiz: quiz, resume: nil) }
-            } label: {
-                HStack {
-                    if busy { ProgressView().tint(Theme.onAccent) }
-                    Text(sortedAttempts.isEmpty ? "Attempt quiz" : "Re-attempt quiz")
-                        .fontWeight(.semibold)
+            VStack(spacing: 10) {
+                Button {
+                    Task { await prepareAttempt(quiz: quiz, resume: nil) }
+                } label: {
+                    HStack {
+                        if busy { ProgressView().tint(Theme.onAccent) }
+                        Text(sortedAttempts.isEmpty ? "Attempt quiz now" : "Re-attempt quiz")
+                            .fontWeight(.bold)
+                    }
+                    .font(Theme.font(.body).weight(.bold))
+                    .foregroundColor(Theme.onAccent)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 15)
+                    .background(Theme.accent)
+                    .clipShape(Capsule())
                 }
-                .foregroundColor(Theme.onAccent)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(Theme.accent)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .disabled(busy)
+
+                if let limit = quiz.formattedTimeLimit {
+                    Text("Time limit \(limit). The timer starts when you begin and the attempt is submitted automatically when time runs out.")
+                        .font(Theme.font(.caption))
+                        .foregroundColor(Theme.muted)
+                        .multilineTextAlignment(.center)
+                        .lineSpacing(2)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 8)
+                }
             }
-            .disabled(busy)
         }
     }
 
