@@ -42,7 +42,7 @@ struct QuizView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
                 if let error {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundColor(Tone.amber)
@@ -50,7 +50,7 @@ struct QuizView: View {
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .modifier(QuizCardModifier(radius: 16, border: Tone.amber.opacity(0.28)))
+                    .modifier(QuizCardModifier(radius: 14, border: Tone.amber.opacity(0.28)))
                 }
 
                 if let quiz {
@@ -67,9 +67,9 @@ struct QuizView: View {
                             Text("DESCRIPTION").font(Theme.font(.caption)).tracking(0.5).foregroundColor(Theme.muted)
                             QuizRichHTMLView(html: intro, font: Theme.read(.subheadline), color: Theme.txt)
                         }
-                        .padding(18)
+                        .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .modifier(QuizCardModifier(radius: 20))
+                        .modifier(QuizCardModifier(radius: 14))
                     }
 
                     if let files = quiz.introfiles, !files.isEmpty {
@@ -87,9 +87,9 @@ struct QuizView: View {
                     Text("Quiz details aren't available yet.")
                         .font(Theme.font(.subheadline))
                         .foregroundColor(Theme.muted)
-                        .padding(18)
+                        .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .modifier(QuizCardModifier(radius: 20))
+                        .modifier(QuizCardModifier(radius: 14))
                 }
 
                 NavigationLink {
@@ -142,18 +142,17 @@ struct QuizView: View {
                         .foregroundColor(Theme.txt)
                         .multilineTextAlignment(.trailing)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 15)
+                .padding(14)
                 .overlay(
                     Rectangle()
                         .fill(Theme.line)
                         .frame(height: idx < rows.count - 1 ? 1 : 0)
-                        .padding(.horizontal, 18),
+                        .padding(.horizontal, 14),
                     alignment: .bottom
                 )
             }
         }
-        .modifier(QuizCardModifier(radius: 20))
+        .modifier(QuizCardModifier(radius: 14))
     }
 
     private func infoRows(_ quiz: QuizInfo) -> [(String, String)] {
@@ -204,9 +203,9 @@ struct QuizView: View {
                 }
             }
         }
-        .padding(18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(QuizCardModifier(radius: 20))
+        .modifier(QuizCardModifier(radius: 14))
     }
 
     @ViewBuilder private var restrictionsBanner: some View {
@@ -252,10 +251,9 @@ struct QuizView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 13)
+            .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .modifier(QuizCardModifier(radius: 16, border: accentColor.opacity(0.28)))
+            .modifier(QuizCardModifier(radius: 14, border: accentColor.opacity(0.28)))
         }
     }
 
@@ -308,9 +306,9 @@ struct QuizView: View {
                 QuizRichHTMLView(html: fbText, font: Theme.read(.footnote), color: Theme.txt)
             }
         }
-        .padding(18)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(QuizCardModifier(radius: 20))
+        .modifier(QuizCardModifier(radius: 14))
     }
 
     private func attemptsCard(_ quiz: QuizInfo) -> some View {
@@ -319,9 +317,9 @@ struct QuizView: View {
                 .font(Theme.font(.caption))
                 .tracking(0.5)
                 .foregroundColor(Theme.muted)
-                .padding(.horizontal, 18)
-                .padding(.top, 16)
-                .padding(.bottom, 10)
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
 
             ForEach(Array(sortedAttempts.enumerated()), id: \.element.id) { idx, att in
                 let isFirst = idx == 0
@@ -347,7 +345,7 @@ struct QuizView: View {
                 }
             }
         }
-        .modifier(QuizCardModifier(radius: 20))
+        .modifier(QuizCardModifier(radius: 14))
     }
 
     private func attemptRow(_ att: QuizAttempt, quiz: QuizInfo, showChevron: Bool, isFirst: Bool, isLast: Bool) -> some View {
@@ -399,16 +397,16 @@ struct QuizView: View {
                     .foregroundColor(Theme.muted)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, isFirst ? 0 : 14)
-        .padding(.bottom, 16)
+        .padding(.horizontal, 14)
+        .padding(.top, isFirst ? 4 : 14)
+        .padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .overlay(
             Rectangle()
                 .fill(Theme.line)
                 .frame(height: isLast ? 0 : 1)
-                .padding(.horizontal, 18),
+                .padding(.horizontal, 14),
             alignment: .bottom
         )
     }
@@ -1782,7 +1780,7 @@ private struct QuizReviewBackModifier: ViewModifier {
 }
 
 private struct QuizCardModifier: ViewModifier {
-    var radius: CGFloat = 20
+    var radius: CGFloat = 14
     var border: Color = Theme.line
     @ObservedObject private var themes = ThemeStore.shared
 
