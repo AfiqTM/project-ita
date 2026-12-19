@@ -99,7 +99,8 @@ struct CourseDetailView: View {
         // the photo shows through the navigation bar and the tab strip while the Course tab is at the top; the bar's own
         // background is always hidden, so everything up there fades together with the photo
         .toolbarBackground(Visibility.hidden, for: .navigationBar)
-        .appHeader(course.prettyShort ?? course.prettyFull)
+        .navigationTitle(course.prettyShort ?? course.prettyFull)
+        .navigationBarTitleDisplayMode(.inline)
         .notebookBack(topFade: false)
         // the open tab goes away when its last item is removed
         .onChange(of: tabs) { new in if !new.contains(tab) { tab = .course } }
