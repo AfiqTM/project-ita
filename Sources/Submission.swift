@@ -1111,7 +1111,9 @@ struct AssignmentView: View {
     @State private var busy = false
     @State private var introFiles: [IntroFile] = []      // files the lecturer attached to the assignment
     @State private var showShare = false
-    @State private var sharePick: SharePick?             // submitted files being shared (picker sheet)
+    @State private var sharePick: SharePick?             // submitted / feedback files being shared (picker sheet)
+    @State private var courseTitle = ""
+    @State private var graderName: String? = nil
     /// Offline and nothing saved about this assignment yet: a basic form (text + files) is shown so it can still be queued
     @State private var limited = false
 
@@ -1151,10 +1153,63 @@ struct AssignmentView: View {
         sharePick = SharePick(items: shareableFiles, selected: [f.id])
     }
 
-    private func shareButton(_ f: FileRef) -> some View {
-        Button { shareSubmitted(f) } label: { ShareButtonLabel(size: 36, tile: false) }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Share submitted files")
+    private var feedbackFiles: [FileRef] {
+        var out: [FileRef] = []
+        let plugins = status?.feedback?.plugins ?? []
+        for p in plugins where p.type == "file" {
+            for area in p.fileareas ?? [] {
+                out.append(contentsOf: area.files ?? [])
+            }
+        }
+        return out
+    }
+
+    private var feedbackComments: String {
+        let plugins = status?.feedback?.plugins ?? []
+        for p in plugins where p.type == "comments" {
+            if let t = p.editorfields?.first?.text {
+                let clean = t.plainText
+                if !clean.isEmpty { return clean }
+            }
+        }
+        return ""
+    }
+
+    private var gradeDisplay: String {
+        (status?.feedback?.gradefordisplay ?? "").plainText
+    }
+
+    private var compactGradeDisplay: String {
+        gradeDisplay.replacingOccurrences(of: #"\.00\b"#, with: "", options: .regularExpression)
+    }
+
+    private var gradedDate: Int? {
+        if let d = status?.feedback?.gradeddate, d > 0 { return d }
+        if let m = status?.feedback?.grade?.timemodified, m > 0 { return m }
+        return nil
+    }
+
+    private var isGraded: Bool {
+        status?.lastattempt?.gradingstatus == "graded" || !gradeDisplay.isEmpty
+    }
+
+    private var feedbackShareableFiles: [ShareItem] {
+        feedbackFiles.filter { $0.fileurl != nil }
+            .map { ShareItem(id: $0.id, name: $0.filename ?? "File", url: $0.fileurl) }
+    }
+
+    private func shareButton(_ f: FileRef, items: [ShareItem]? = nil) -> some View {
+        Button {
+            sharePick = SharePick(items: items ?? shareableFiles, selected: [f.id])
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+                .font(.system(size: 17, weight: .regular))
+                .foregroundColor(Theme.accent)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Share file")
     }
 
     private var subStatus: String { status?.lastattempt?.shown?.status ?? "" }
@@ -1171,16 +1226,19 @@ struct AssignmentView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 14) {
                 if let error { Text(error).font(Theme.font(.footnote)).foregroundColor(Theme.muted) }
                 if let a = assign {
-                    infoCard(a)
+                    progressCard(a)
                     if let intro = a.intro?.linkedText, !intro.characters.isEmpty {
                         Text(intro).foregroundColor(Theme.txt).tint(Theme.accent)
                             .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                            .glowCard()
+                            .modifier(AssignCardModifier())
                     }
                     if !introFiles.isEmpty { attachmentsCard }
+                    if isGraded || !feedbackComments.isEmpty || !feedbackFiles.isEmpty {
+                        feedbackCard
+                    }
                     QueuedNote(assignId: a.id)
                     if limited { limitedNote }
                     submissionCard(a)
@@ -1190,13 +1248,31 @@ struct AssignmentView: View {
                 } label: {
                     Text("Open on website").font(Theme.font(.subheadline)).foregroundColor(Theme.accent)
                 }
+                .padding(.top, 2)
                 if loading { ProgressView().tint(Theme.accent).frame(maxWidth: .infinity) }
             }
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(module.name)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                VStack(alignment: .leading, spacing: 1) {
+                    if !courseTitle.isEmpty {
+                        Text(courseTitle)
+                            .font(Theme.font(.caption))
+                            .foregroundColor(Theme.accent)
+                            .lineLimit(1)
+                    }
+                    Text(module.name)
+                        .font(.system(size: 19, weight: .bold))
+                        .foregroundColor(Theme.txt)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
         .notebookBack()
         .task { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .offlineQueueSent)) { _ in Task { await load() } }
@@ -1209,6 +1285,7 @@ struct AssignmentView: View {
             if case .success(let urls) = result { addFiles(urls) }
         }
         .sheet(isPresented: $showShare) { SharePickerSheet(files: introFiles) }
+        .sheet(item: $sharePick) { SharePickerSheet(items: $0.items, preselected: $0.selected) }
     }
 
     private var limitedNote: some View {
@@ -1229,32 +1306,46 @@ struct AssignmentView: View {
 
     private var attachmentsCard: some View {
         HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("ATTACHMENTS").font(Theme.font(.caption)).foregroundColor(Theme.muted)
+            VStack(alignment: .leading, spacing: 14) {
+                Text("ATTACHMENTS")
+                    .font(Theme.font(.caption))
+                    .tracking(0.5)
+                    .foregroundColor(Theme.muted)
                 ForEach(introFiles) { f in
                     if let s = f.fileurl, let u = MoodleAPI.shared.fileURL(s) {
                         NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "doc").foregroundColor(Theme.accent)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(f.filename ?? "File").foregroundColor(Theme.accent).lineLimit(2)
-                                    if let t = f.timemodified {
-                                        Text(fmt(t)).font(Theme.font(.caption)).foregroundColor(Theme.muted)
-                                    }
+                            VStack(alignment: .leading, spacing: 4) {
+                                AssignFileNameWithBadge(
+                                    filename: f.filename ?? "File",
+                                    color: Theme.accent,
+                                    weight: .semibold
+                                )
+                                if let t = f.timemodified {
+                                    Text(fmt(t))
+                                        .font(Theme.font(.caption))
+                                        .foregroundColor(Theme.muted)
                                 }
-                                Spacer(minLength: 0)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
-            Button { showShare = true } label: { ShareButtonLabel() }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Share files")
+            Button { showShare = true } label: {
+                Image(systemName: "square.and.arrow.up")
+                    .font(.system(size: 18, weight: .regular))
+                    .foregroundColor(Theme.accent)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Share files")
         }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        .glowCard()
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(AssignCardModifier())
     }
 
     private func loadIntroFiles() async {
@@ -1263,54 +1354,297 @@ struct AssignmentView: View {
         introFiles = r?.courses.first?.assignments.first { $0.cmid == module.id }?.introattachments ?? []
     }
 
-    // ---- info card ----
+    // ---- feedback card ----
 
-    private func infoCard(_ a: Assign) -> some View {
-        let grading = (status?.lastattempt?.gradingstatus ?? "-")
-            .replacingOccurrences(of: "notgraded", with: "Not graded").capitalized
-        var submission: String
-        if subStatus.lowercased() == "new" || (status != nil && subStatus.isEmpty) {
-            submission = "Not Submitted"
-        } else {
-            submission = (subStatus.isEmpty ? "-" : subStatus).capitalized
-        }
-        if let t = status?.lastattempt?.shown?.timemodified, t > 0, ["submitted", "draft"].contains(subStatus) {
-            let f = DateFormatter()
-            f.locale = Locale(identifier: "en_US_POSIX")
-            f.dateFormat = "d MMM yyyy 'at' h:mm a"       // 12 Nov 2026 at 11:59 PM
-            submission = (subStatus == "draft" ? "Draft saved on " : "Submitted on ")
-                + f.string(from: Date(timeIntervalSince1970: TimeInterval(t)))
-        }
-        let showMarkMenu = uid > 0 && !AssignItem(a: a, courseId: courseId, courseName: "", status: status).submitted
-        let grade = status?.feedback?.gradefordisplay ?? ""
-        return VStack(alignment: .leading, spacing: 0) {
-            infoRow("Due", fmt(a.duedate))
-            HStack(alignment: .top) {
-                Text("Submission status").foregroundColor(Theme.muted).frame(width: 130, alignment: .leading)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(submission).foregroundColor(Theme.txt)
-                    if showMarkMenu {
-                        AssignmentMarkMenu(key: AssignmentMark.key(uid: uid, id: a.id))
+    private var feedbackCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("FEEDBACK")
+                .font(Theme.font(.caption))
+                .tracking(0.5)
+                .foregroundColor(Theme.muted)
+                .padding(.bottom, 10)
+
+            let metaRows: [(String, String, Color)] = {
+                var r: [(String, String, Color)] = []
+                if !gradeDisplay.isEmpty { r.append(("Grade", gradeDisplay, Theme.accent)) }
+                if let gd = gradedDate, gd > 0 { r.append(("Graded on", fmt(gd), Theme.txt)) }
+                if let gb = graderName, !gb.isEmpty { r.append(("Graded by", gb, Theme.txt)) }
+                return r
+            }()
+
+            ForEach(Array(metaRows.enumerated()), id: \.offset) { idx, row in
+                HStack(alignment: .top, spacing: 12) {
+                    Text(row.0)
+                        .font(Theme.font(.subheadline))
+                        .foregroundColor(Theme.muted)
+                    Spacer(minLength: 12)
+                    Text(row.1)
+                        .font(Theme.font(.subheadline).weight(row.0 == "Grade" ? .bold : .semibold))
+                        .foregroundColor(row.2)
+                        .multilineTextAlignment(.trailing)
+                }
+                .padding(.vertical, 10)
+                .overlay(
+                    Rectangle()
+                        .fill(Theme.line)
+                        .frame(height: idx < metaRows.count - 1 ? 1 : 0),
+                    alignment: .bottom
+                )
+            }
+
+            if !feedbackComments.isEmpty {
+                Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 12)
+                Text("FEEDBACK COMMENTS")
+                    .font(Theme.font(.caption))
+                    .tracking(0.5)
+                    .foregroundColor(Theme.muted)
+                    .padding(.bottom, 6)
+                Text(feedbackComments)
+                    .font(Theme.font(.subheadline).weight(.semibold))
+                    .foregroundColor(Theme.txt)
+                    .lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if !feedbackFiles.isEmpty {
+                Rectangle().fill(Theme.line).frame(height: 1).padding(.vertical, 12)
+                Text("FEEDBACK FILES")
+                    .font(Theme.font(.caption))
+                    .tracking(0.5)
+                    .foregroundColor(Theme.muted)
+                    .padding(.bottom, 8)
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(feedbackFiles) { f in
+                        if let s = f.fileurl, let u = MoodleAPI.shared.fileURL(s) {
+                            HStack(alignment: .center, spacing: 12) {
+                                NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        AssignFileNameWithBadge(
+                                            filename: f.filename ?? "File",
+                                            color: Theme.accent,
+                                            weight: .semibold
+                                        )
+                                        if let t = f.timemodified ?? gradedDate, t > 0 {
+                                            Text(fmt(t))
+                                                .font(Theme.font(.caption))
+                                                .foregroundColor(Theme.muted)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                shareButton(f, items: feedbackShareableFiles)
+                            }
+                        }
                     }
                 }
-                Spacer()
             }
-            .padding(14)
-            .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
-            infoRow("Grading status", grading)
-            if !grade.isEmpty { infoRow("Grade", grade.plainText) }
         }
-        .glowCard()
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(AssignCardModifier())
     }
 
-    private func infoRow(_ k: String, _ v: String) -> some View {
-        HStack(alignment: .top) {
-            Text(k).foregroundColor(Theme.muted).frame(width: 130, alignment: .leading)
-            Text(v).foregroundColor(Theme.txt)
-            Spacer()
+    // ---- progress card (3-node timeline stepper) ----
+
+    private static let stepperDateFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "d MMM yyyy"
+        return f
+    }()
+    private static let stepperTimeFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "h:mm a"
+        return f
+    }()
+
+    private func progressCard(_ a: Assign) -> some View {
+        let submittedTime = (["submitted", "draft"].contains(subStatus) ? status?.lastattempt?.shown?.timemodified : nil)
+        let isSubmitted = subStatus == "submitted" || isGraded
+        let isDraft = subStatus == "draft"
+        let dueTs = a.duedate ?? 0
+        let nowTs = Int(Date().timeIntervalSince1970)
+        let isOverdue = !isSubmitted && dueTs > 0 && dueTs < nowTs
+        let showMarkMenu = uid > 0 && !AssignItem(a: a, courseId: courseId, courseName: "", status: status).submitted
+
+        let pill: (text: String, color: Color) = {
+            if isGraded { return ("Graded", Tone.green) }
+            if isSubmitted { return ("Submitted", Tone.green) }
+            let key = AssignmentMark.key(uid: uid, id: a.id)
+            if uid > 0, let m = UserDefaults.standard.string(forKey: key), !m.isEmpty {
+                return (m, Tone.green)
+            }
+            if isDraft { return ("Draft", Tone.amber) }
+            if isOverdue { return ("Overdue", Tone.red) }
+            return ("Not Submitted", Theme.muted)
+        }()
+
+        let line1Color: Color = (isSubmitted || isDraft) ? Theme.accent : Theme.line
+        let line2Color: Color = isGraded ? Theme.accent : Theme.line
+
+        let node1Filled = isSubmitted || isDraft
+        let node1Stroke: Color = isOverdue ? Tone.red : Theme.accent
+        let node2Filled = isGraded
+        let node2Stroke: Color = (isSubmitted || isDraft) ? Theme.accent : (isOverdue ? Tone.red : Theme.line)
+        let node3Filled = isGraded
+        let node3Stroke: Color = Theme.line
+
+        let summaryText: AttributedString? = {
+            if isSubmitted, let st = submittedTime, st > 0, dueTs > 0 {
+                let diff = dueTs - st
+                let dur = quizFormatDuration(abs(diff))
+                var str = AttributedString(diff >= 0 ? "Handed in " : "Handed in ")
+                str.foregroundColor = Theme.muted
+                var dPart = AttributedString(dur)
+                dPart.foregroundColor = diff >= 0 ? Theme.accent : Tone.red
+                dPart.font = Theme.font(.caption).weight(.semibold)
+                var end = AttributedString(diff >= 0 ? " before the deadline." : " late.")
+                end.foregroundColor = Theme.muted
+                return str + dPart + end
+            } else if !isSubmitted, dueTs > 0 {
+                let diff = dueTs - nowTs
+                let dur = quizFormatDuration(abs(diff))
+                var str = AttributedString(diff >= 0 ? "Due in " : "Overdue by ")
+                str.foregroundColor = Theme.muted
+                var dPart = AttributedString(dur)
+                dPart.foregroundColor = diff >= 0 ? Theme.accent : Tone.red
+                dPart.font = Theme.font(.caption).weight(.semibold)
+                var end = AttributedString(".")
+                end.foregroundColor = Theme.muted
+                return str + dPart + end
+            }
+            return nil
+        }()
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("PROGRESS")
+                    .font(Theme.font(.caption))
+                    .tracking(0.5)
+                    .foregroundColor(Theme.muted)
+                Spacer()
+                StatusPill(text: pill.text, color: pill.color)
+            }
+
+            VStack(spacing: 10) {
+                GeometryReader { geo in
+                    let w = geo.size.width
+                    let seg = w / 3
+                    let c1 = seg * 0.5
+                    let c2 = seg * 1.5
+                    let c3 = seg * 2.5
+                    let cy: CGFloat = 7
+                    ZStack(alignment: .leading) {
+                        Path { p in
+                            p.move(to: CGPoint(x: c1, y: cy))
+                            p.addLine(to: CGPoint(x: c2, y: cy))
+                        }
+                        .stroke(line1Color, lineWidth: 2)
+
+                        Path { p in
+                            p.move(to: CGPoint(x: c2, y: cy))
+                            p.addLine(to: CGPoint(x: c3, y: cy))
+                        }
+                        .stroke(line2Color, lineWidth: 2)
+
+                        stepperNode(filled: node1Filled, stroke: node1Stroke)
+                            .position(x: c1, y: cy)
+                        stepperNode(filled: node2Filled, stroke: node2Stroke)
+                            .position(x: c2, y: cy)
+                        stepperNode(filled: node3Filled, stroke: node3Stroke)
+                            .position(x: c3, y: cy)
+                    }
+                }
+                .frame(height: 14)
+
+                HStack(alignment: .top, spacing: 0) {
+                    // Column 1: Submitted / Draft / Not Submitted
+                    VStack(spacing: 4) {
+                        Text(isSubmitted ? "Submitted" : (isDraft ? "Draft" : "Not Submitted"))
+                            .font(Theme.font(.subheadline).weight(.semibold))
+                            .foregroundColor((isSubmitted || isDraft) ? Theme.txt : Theme.muted)
+                            .multilineTextAlignment(.center)
+                        if let st = submittedTime, st > 0 {
+                            let d = Date(timeIntervalSince1970: TimeInterval(st))
+                            Text(Self.stepperDateFmt.string(from: d))
+                                .font(Theme.font(.caption))
+                                .foregroundColor(Theme.muted)
+                            Text(Self.stepperTimeFmt.string(from: d))
+                                .font(Theme.font(.caption))
+                                .foregroundColor(Theme.muted)
+                        } else if showMarkMenu {
+                            AssignmentMarkMenu(key: AssignmentMark.key(uid: uid, id: a.id))
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    // Column 2: Due
+                    VStack(spacing: 4) {
+                        Text("Due")
+                            .font(Theme.font(.subheadline).weight(.semibold))
+                            .foregroundColor(Theme.txt)
+                        if dueTs > 0 {
+                            let d = Date(timeIntervalSince1970: TimeInterval(dueTs))
+                            Text(Self.stepperDateFmt.string(from: d))
+                                .font(Theme.font(.caption))
+                                .foregroundColor(Theme.muted)
+                            Text(Self.stepperTimeFmt.string(from: d))
+                                .font(Theme.font(.caption))
+                                .foregroundColor(Theme.muted)
+                        } else {
+                            Text("No due date")
+                                .font(Theme.font(.caption))
+                                .foregroundColor(Theme.muted)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    // Column 3: Graded / Not graded
+                    VStack(spacing: 4) {
+                        Text(isGraded ? "Graded" : "Not graded")
+                            .font(Theme.font(.subheadline).weight(.semibold))
+                            .foregroundColor(isGraded ? Theme.txt : Theme.muted)
+                        if isGraded {
+                            if !compactGradeDisplay.isEmpty {
+                                Text(compactGradeDisplay)
+                                    .font(Theme.font(.caption).weight(.semibold))
+                                    .foregroundColor(Theme.accent)
+                                    .multilineTextAlignment(.center)
+                            }
+                        } else {
+                            Text("Grading\nstatus")
+                                .font(Theme.font(.caption))
+                                .foregroundColor(Theme.muted)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.top, 2)
+
+            if let summaryText {
+                Rectangle().fill(Theme.line).frame(height: 1)
+                Text(summaryText)
+                    .font(Theme.font(.caption))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
-        .padding(14)
-        .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(AssignCardModifier())
+    }
+
+    private func stepperNode(filled: Bool, stroke: Color) -> some View {
+        Circle()
+            .fill(filled ? Theme.accent : Theme.surface)
+            .frame(width: 13, height: 13)
+            .overlay(
+                Circle().stroke(filled ? Theme.accent : stroke, lineWidth: filled ? 0 : 2)
+            )
     }
 
     // ---- submission UI ----
@@ -1318,8 +1652,11 @@ struct AssignmentView: View {
     @ViewBuilder private func submissionCard(_ a: Assign) -> some View {
         let fileOn = a.enabled("file")
         let textOn = a.enabled("onlinetext")
-        VStack(alignment: .leading, spacing: 12) {
-            Text("SUBMISSION").font(Theme.font(.caption)).foregroundColor(Theme.muted)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("YOUR SUBMISSION")
+                .font(Theme.font(.caption))
+                .tracking(0.5)
+                .foregroundColor(Theme.muted)
             if !(fileOn || textOn) {
                 Text("This assignment doesn't accept online submissions.").foregroundColor(Theme.muted)
             } else if !canEdit {
@@ -1335,31 +1672,47 @@ struct AssignmentView: View {
             }
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        .glowCard()
+        .modifier(AssignCardModifier())
         .confirmationDialog("Remove your submission?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove submission", role: .destructive) { Task { await removeSubmission(a) } }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Your submitted files and text will be deleted. You can submit again while the assignment is still open.")
         }
-        .sheet(item: $sharePick) { SharePickerSheet(items: $0.items, preselected: $0.selected) }
     }
 
     @ViewBuilder private var fileSection: some View {
         ForEach(existingFiles) { f in editableFileRow(f) }
         ForEach(picked, id: \.self) { u in
-            HStack {
-                Image(systemName: "doc.badge.plus").foregroundColor(Theme.accent)
-                Text(u.lastPathComponent).foregroundColor(Theme.txt).lineLimit(1)
+            HStack(spacing: 10) {
+                AssignFileNameWithBadge(
+                    filename: u.lastPathComponent,
+                    color: Theme.txt,
+                    weight: .semibold
+                )
                 Spacer()
                 Button { picked.removeAll { $0 == u } } label: {
                     Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
                 }
             }
+            .padding(.vertical, 2)
         }
         Button { showPicker = true } label: {
-            Label("Add file", systemImage: "paperclip").foregroundColor(Theme.accent)
+            HStack(spacing: 8) {
+                Image(systemName: "paperclip")
+                Text("Add file")
+            }
+            .font(Theme.font(.subheadline).weight(.semibold))
+            .foregroundColor(Theme.accent)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 13)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Theme.accent.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            )
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         if !removedFiles.isEmpty {
             Text("\(removedFiles.count) file(s) will be removed when you save.")
                 .font(Theme.font(.caption)).foregroundColor(Theme.muted)
@@ -1382,21 +1735,22 @@ struct AssignmentView: View {
         let saveLabel = limited ? "Submit"
                       : hasSubmission ? (usesDrafts ? "Save changes" : "Update submission")
                                       : (usesDrafts ? "Save draft" : "Submit")
-        HStack(spacing: 12) {
+        VStack(spacing: 10) {
             Button { Task { await save(a, submit: limited) } } label: {
                 Text(saveLabel)
-                    .fontWeight(.semibold).foregroundColor(Theme.onAccent)
-                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    .fontWeight(.bold).foregroundColor(Theme.onAccent)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
                     .background(Theme.accent)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(Capsule())
             }
             if usesDrafts && canSubmitDraft {
                 Button { Task { await save(a, submit: true) } } label: {
                     Text("Submit for grading")
                         .fontWeight(.semibold).foregroundColor(Theme.txt)
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .frame(maxWidth: .infinity).padding(.vertical, 13)
                         .background(Theme.surface2)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
                 }
             }
         }
@@ -1405,11 +1759,14 @@ struct AssignmentView: View {
 
     private var removeButton: some View {
         Button(role: .destructive) { confirmRemove = true } label: {
-            Label("Remove submission", systemImage: "trash")
-                .frame(maxWidth: .infinity).padding(.vertical, 12)
-                .background(Theme.surface2)
-                .foregroundColor(.red.opacity(0.85))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+            HStack(spacing: 6) {
+                Image(systemName: "trash")
+                Text("Remove submission")
+            }
+            .font(Theme.font(.subheadline).weight(.medium))
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4)
+            .foregroundColor(Tone.red)
         }
         .disabled(busy)
     }
@@ -1419,15 +1776,18 @@ struct AssignmentView: View {
         if let s = f.fileurl, let u = MoodleAPI.shared.fileURL(s) {
             HStack(spacing: 12) {
                 NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
-                    HStack {
-                        Image(systemName: "doc").foregroundColor(Theme.accent)
-                        Text(f.filename ?? "File").foregroundColor(Theme.txt).lineLimit(1)
-                        Spacer()
-                    }
+                    AssignFileNameWithBadge(
+                        filename: f.filename ?? "File",
+                        color: Theme.txt,
+                        weight: .bold
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 shareButton(f)
             }
+            .padding(.vertical, 2)
         }
     }
 
@@ -1437,28 +1797,36 @@ struct AssignmentView: View {
         HStack(spacing: 12) {
             if let s = f.fileurl, let u = MoodleAPI.shared.fileURL(s), !removed {
                 NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
-                    HStack {
-                        Image(systemName: "doc").foregroundColor(Theme.accent)
-                        Text(f.filename ?? "File").foregroundColor(Theme.txt).lineLimit(1)
-                        Spacer()
-                    }
+                    AssignFileNameWithBadge(
+                        filename: f.filename ?? "File",
+                        color: Theme.txt,
+                        weight: .bold
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             } else {
-                HStack {
-                    Image(systemName: "doc").foregroundColor(Theme.muted)
-                    Text(f.filename ?? "File").strikethrough().foregroundColor(Theme.muted).lineLimit(1)
-                    Spacer()
-                }
+                Text(f.filename ?? "File")
+                    .font(Theme.font(.subheadline).weight(.medium))
+                    .strikethrough()
+                    .foregroundColor(Theme.muted)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !removed && f.fileurl != nil { shareButton(f) }
             Button {
                 if removed { removedFiles.remove(f.id) } else { removedFiles.insert(f.id) }
             } label: {
                 Image(systemName: removed ? "arrow.uturn.backward.circle" : "trash")
-                    .foregroundColor(removed ? Theme.accent : Color.red.opacity(0.85))
+                    .font(.system(size: 17))
+                    .foregroundColor(removed ? Theme.accent : Tone.red)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
+        .padding(.vertical, 2)
     }
 
     // ---- actions ----
@@ -1548,12 +1916,23 @@ struct AssignmentView: View {
             else if let t = savedText(s) { text = t.plainText }
             textLoaded = true
         }
+        if let gid = s?.feedback?.grade?.grader, gid > 0 {
+            if let users: [Person] = try? await MoodleAPI.shared.call(
+                "core_user_get_users_by_field", ["field": "id", "values": [gid]]),
+               let person = users.first {
+                graderName = person.displayName
+            }
+        }
     }
 
     private func load() async {
         do {
             let r: AssignResp = try await MoodleAPI.shared.call(
                 "mod_assign_get_assignments", ["courseids": [courseId]])
+            if let c = r.courses.first, let fn = c.fullname, !fn.isEmpty {
+                courseTitle = Course(id: courseId, fullname: fn, shortname: c.shortname,
+                                     progress: nil, isfavourite: nil, hidden: nil, courseimage: nil).cardTitle
+            }
             assign = r.courses.first?.assignments.first { $0.cmid == module.id }
             limited = false
             error = nil
@@ -1883,5 +2262,78 @@ private struct AssignmentMarkMenu: View {
         markedAt = label.isEmpty ? 0 : Int(Date().timeIntervalSince1970)
         value = label
         NotificationCenter.default.post(name: AssignmentMark.changed, object: nil)
+    }
+}
+
+private struct AssignCardModifier: ViewModifier {
+    var radius: CGFloat = 14
+    var border: Color = Theme.line
+    @ObservedObject private var themes = ThemeStore.shared
+
+    func body(content: Content) -> some View {
+        content
+            .glowCard(radius: radius)
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.cardRadius(radius), style: .continuous)
+                    .stroke(border, lineWidth: themes.theme.palette.card == .glow ? 1 : 0)
+            )
+    }
+}
+
+private struct AssignFileBadge: View {
+    let filename: String
+
+    private var ext: String {
+        (filename as NSString).pathExtension.uppercased()
+    }
+
+    private var badgeColor: Color {
+        switch ext {
+        case "PDF": return Tone.red
+        case "DOC", "DOCX": return Tone.blue
+        case "ZIP", "RAR", "7Z", "TAR", "GZ": return Color(hex: 0x9B7BFF)
+        case "XLS", "XLSX", "CSV": return Tone.green
+        case "PPT", "PPTX": return Tone.amber
+        default: return Theme.accent
+        }
+    }
+
+    var body: some View {
+        if !ext.isEmpty {
+            Text(ext)
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(badgeColor)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2.5)
+                .background(badgeColor.opacity(0.18))
+                .clipShape(Capsule())
+        }
+    }
+}
+
+private struct AssignFileNameWithBadge: View {
+    let filename: String
+    let color: Color
+    var weight: Font.Weight = .semibold
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(filename)
+                    .font(Theme.font(.subheadline).weight(weight))
+                    .foregroundColor(color)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                AssignFileBadge(filename: filename)
+            }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(filename)
+                    .font(Theme.font(.subheadline).weight(weight))
+                    .foregroundColor(color)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                AssignFileBadge(filename: filename)
+            }
+        }
     }
 }

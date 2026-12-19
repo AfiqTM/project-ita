@@ -496,7 +496,12 @@ enum ProfileImages {
 }
 
 struct AssignResp: Decodable { let courses: [AssignCourse] }
-struct AssignCourse: Decodable { let id: Int; let assignments: [Assign] }
+struct AssignCourse: Decodable {
+    let id: Int
+    let fullname: String?
+    let shortname: String?
+    let assignments: [Assign]
+}
 struct AssignCfg: Decodable { let subtype: String?; let plugin: String?; let name: String?; let value: String? }
 struct Assign: Decodable, Identifiable {
     let id: Int
@@ -546,9 +551,20 @@ struct FileRef: Decodable, Identifiable {
     var id: String { (fileurl ?? "") + (filename ?? "") }
     let filename: String?
     let fileurl: String?
+    var timemodified: Int? = nil
 }
 struct EditorField: Decodable { let name: String?; let text: String? }
-struct Feedback: Decodable { let gradefordisplay: String? }
+struct FeedbackGrade: Decodable {
+    let grader: Int?
+    let timemodified: Int?
+    let grade: String?
+}
+struct Feedback: Decodable {
+    let gradefordisplay: String?
+    let gradeddate: Int?
+    let grade: FeedbackGrade?
+    let plugins: [SubPlugin]?
+}
 
 // Attendance
 struct Ignored: Decodable { init(from decoder: Decoder) throws {} }
