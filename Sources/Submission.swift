@@ -1315,11 +1315,11 @@ struct AssignmentView: View {
                     if let s = f.fileurl, let u = MoodleAPI.shared.fileURL(s) {
                         NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                AssignFileNameWithBadge(
-                                    filename: f.filename ?? "File",
-                                    color: Theme.accent,
-                                    weight: .semibold
-                                )
+                                Text(f.filename ?? "File")
+                                    .font(Theme.font(.body))
+                                    .foregroundColor(Theme.accent)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(2)
                                 if let t = f.timemodified {
                                     Text(fmt(t))
                                         .font(Theme.font(.caption))
@@ -1419,11 +1419,11 @@ struct AssignmentView: View {
                             HStack(alignment: .center, spacing: 12) {
                                 NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        AssignFileNameWithBadge(
-                                            filename: f.filename ?? "File",
-                                            color: Theme.accent,
-                                            weight: .semibold
-                                        )
+                                        Text(f.filename ?? "File")
+                                            .font(Theme.font(.body))
+                                            .foregroundColor(Theme.accent)
+                                            .multilineTextAlignment(.leading)
+                                            .lineLimit(2)
                                         if let t = f.timemodified ?? gradedDate, t > 0 {
                                             Text(fmt(t))
                                                 .font(Theme.font(.caption))
@@ -1685,11 +1685,10 @@ struct AssignmentView: View {
         ForEach(existingFiles) { f in editableFileRow(f) }
         ForEach(picked, id: \.self) { u in
             HStack(spacing: 10) {
-                AssignFileNameWithBadge(
-                    filename: u.lastPathComponent,
-                    color: Theme.txt,
-                    weight: .semibold
-                )
+                Text(u.lastPathComponent)
+                    .font(Theme.font(.body))
+                    .foregroundColor(Theme.txt)
+                    .lineLimit(1)
                 Spacer()
                 Button { picked.removeAll { $0 == u } } label: {
                     Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
@@ -1776,11 +1775,11 @@ struct AssignmentView: View {
         if let s = f.fileurl, let u = MoodleAPI.shared.fileURL(s) {
             HStack(spacing: 12) {
                 NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
-                    AssignFileNameWithBadge(
-                        filename: f.filename ?? "File",
-                        color: Theme.txt,
-                        weight: .bold
-                    )
+                    Text(f.filename ?? "File")
+                        .font(Theme.font(.body))
+                        .foregroundColor(Theme.txt)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
@@ -1797,18 +1796,18 @@ struct AssignmentView: View {
         HStack(spacing: 12) {
             if let s = f.fileurl, let u = MoodleAPI.shared.fileURL(s), !removed {
                 NavigationLink { FileViewer(url: u, title: f.filename ?? "File") } label: {
-                    AssignFileNameWithBadge(
-                        filename: f.filename ?? "File",
-                        color: Theme.txt,
-                        weight: .bold
-                    )
+                    Text(f.filename ?? "File")
+                        .font(Theme.font(.body))
+                        .foregroundColor(Theme.txt)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             } else {
                 Text(f.filename ?? "File")
-                    .font(Theme.font(.subheadline).weight(.medium))
+                    .font(Theme.font(.body))
                     .strikethrough()
                     .foregroundColor(Theme.muted)
                     .lineLimit(1)
@@ -2277,63 +2276,5 @@ private struct AssignCardModifier: ViewModifier {
                 RoundedRectangle(cornerRadius: Theme.cardRadius(radius), style: .continuous)
                     .stroke(border, lineWidth: themes.theme.palette.card == .glow ? 1 : 0)
             )
-    }
-}
-
-private struct AssignFileBadge: View {
-    let filename: String
-
-    private var ext: String {
-        (filename as NSString).pathExtension.uppercased()
-    }
-
-    private var badgeColor: Color {
-        switch ext {
-        case "PDF": return Tone.red
-        case "DOC", "DOCX": return Tone.blue
-        case "ZIP", "RAR", "7Z", "TAR", "GZ": return Color(hex: 0x9B7BFF)
-        case "XLS", "XLSX", "CSV": return Tone.green
-        case "PPT", "PPTX": return Tone.amber
-        default: return Theme.accent
-        }
-    }
-
-    var body: some View {
-        if !ext.isEmpty {
-            Text(ext)
-                .font(.system(size: 10, weight: .bold))
-                .foregroundColor(badgeColor)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2.5)
-                .background(badgeColor.opacity(0.18))
-                .clipShape(Capsule())
-        }
-    }
-}
-
-private struct AssignFileNameWithBadge: View {
-    let filename: String
-    let color: Color
-    var weight: Font.Weight = .semibold
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(filename)
-                    .font(Theme.font(.subheadline).weight(weight))
-                    .foregroundColor(color)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                AssignFileBadge(filename: filename)
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                Text(filename)
-                    .font(Theme.font(.subheadline).weight(weight))
-                    .foregroundColor(color)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
-                AssignFileBadge(filename: filename)
-            }
-        }
     }
 }
