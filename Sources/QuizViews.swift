@@ -54,6 +54,12 @@ struct QuizView: View {
                 }
 
                 if let quiz {
+                    restrictionsBanner
+
+                    if let best = bestGrade, best.hasgrade?.value == true, let gradeVal = best.grade?.value {
+                        gradeCard(quiz: quiz, grade: gradeVal, gradeToPass: best.gradetopass?.value)
+                    }
+
                     infoCard(quiz)
 
                     if let intro = quiz.intro, !intro.plainText.isEmpty || intro.contains("<img") {
@@ -63,17 +69,11 @@ struct QuizView: View {
                         }
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .glowCard()
+                        .glowCard(radius: 18)
                     }
 
                     if let files = quiz.introfiles, !files.isEmpty {
                         introFilesCard(files)
-                    }
-
-                    restrictionsCard
-
-                    if let best = bestGrade, best.hasgrade?.value == true, let gradeVal = best.grade?.value {
-                        gradeCard(quiz: quiz, grade: gradeVal, gradeToPass: best.gradetopass?.value)
                     }
 
                     if !sortedAttempts.isEmpty {
@@ -133,15 +133,26 @@ struct QuizView: View {
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { idx, row in
                 HStack(alignment: .top, spacing: 12) {
-                    Text(row.0).foregroundColor(Theme.muted).frame(width: 130, alignment: .leading)
-                    Text(row.1).foregroundColor(Theme.txt)
-                    Spacer()
+                    Text(row.0)
+                        .foregroundColor(Theme.muted)
+                    Spacer(minLength: 12)
+                    Text(row.1)
+                        .fontWeight(.semibold)
+                        .foregroundColor(Theme.txt)
+                        .multilineTextAlignment(.trailing)
                 }
-                .padding(14)
-                .overlay(Rectangle().fill(Theme.line).frame(height: idx < rows.count - 1 ? 1 : 0), alignment: .bottom)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 15)
+                .overlay(
+                    Rectangle()
+                        .fill(Theme.line)
+                        .frame(height: idx < rows.count - 1 ? 1 : 0)
+                        .padding(.horizontal, 16),
+                    alignment: .bottom
+                )
             }
         }
-        .glowCard()
+        .glowCard(radius: 18)
     }
 
     private func infoRows(_ quiz: QuizInfo) -> [(String, String)] {
@@ -197,78 +208,109 @@ struct QuizView: View {
         .glowCard()
     }
 
-    @ViewBuilder private var restrictionsCard: some View {
-        let preventReasons = ((accessInfo?.preventaccessreasons ?? []) + (attemptAccessInfo?.preventnewattemptreasons ?? []))
-            .map { $0.plainText }
-            .filter { !$0.isEmpty }
+    @ViewBuilder private var restrictionsBanner: some View {
+        let preventReasons = Array(Set(
+            ((accessInfo?.preventaccessreasons ?? []) + (attemptAccessInfo?.preventnewattemptreasons ?? []))
+                .map { $0.plainText }
+                .filter { !$0.isEmpty }
+        )).sorted()
         let seb = accessInfo?.requiresSEB == true
-        let rules = (accessInfo?.accessrules ?? []).map { $0.plainText }.filter { !$0.isEmpty }
+        let noQuestions = quiz?.hasquestions == 0
 
-        if seb || !preventReasons.isEmpty || !rules.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("ACCESS & RULES").font(Theme.font(.caption)).foregroundColor(Theme.muted)
+        if seb || !preventReasons.isEmpty || noQuestions {
+            let accentColor = seb ? Tone.red : Tone.amber
+            VStack(alignment: .leading, spacing: 10) {
                 if seb {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "lock.shield").foregroundColor(Tone.red)
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "lock.shield")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundColor(Tone.red)
                         Text("This quiz requires Safe Exam Browser. Please use the website or a computer to attempt it.")
-                            .font(Theme.font(.footnote))
+                            .font(Theme.font(.subheadline).weight(.medium))
                             .foregroundColor(Tone.red)
                     }
                 }
-                ForEach(Array(Set(preventReasons)).sorted(), id: \.self) { reason in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "exclamationmark.circle").foregroundColor(Tone.amber)
-                        Text(reason).font(Theme.font(.footnote)).foregroundColor(Theme.txt)
+                ForEach(preventReasons, id: \.self) { reason in
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "exclamationmark.circle")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundColor(Tone.amber)
+                        Text(reason)
+                            .font(Theme.font(.subheadline).weight(.medium))
+                            .foregroundColor(Tone.amber)
                     }
                 }
-                if quiz?.hasquestions == 0 {
-                    Text("No questions have been added to this quiz yet.")
-                        .font(Theme.font(.footnote)).foregroundColor(Theme.muted)
-                }
-                ForEach(rules, id: \.self) { rule in
-                    Text("• \(rule)").font(Theme.font(.caption)).foregroundColor(Theme.muted)
+                if noQuestions {
+                    HStack(alignment: .center, spacing: 10) {
+                        Image(systemName: "exclamationmark.circle")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundColor(Tone.amber)
+                        Text("No questions have been added to this quiz yet.")
+                            .font(Theme.font(.subheadline).weight(.medium))
+                            .foregroundColor(Tone.amber)
+                    }
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 13)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glowCard()
+            .glowCard(radius: 16)
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.cardRadius(16), style: .continuous)
+                    .stroke(accentColor.opacity(0.28), lineWidth: 1)
+            )
         }
     }
 
     private func gradeCard(quiz: QuizInfo, grade: Double, gradeToPass: Double?) -> some View {
-        let maxStr = quiz.grade?.value.map { quiz.formatMark($0) }
+        let maxGrade = quiz.grade?.value
+        let maxStr = maxGrade.map { quiz.formatMark($0) }
+        let ratio: Double? = maxGrade.flatMap { $0 > 0 ? min(max(grade / $0, 0), 1) : nil }
         let passed: Bool? = gradeToPass.flatMap { $0 > 0 ? (grade >= $0) : nil }
 
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("YOUR GRADE").font(Theme.font(.caption)).foregroundColor(Theme.muted)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text("YOUR GRADE")
+                    .font(Theme.font(.caption))
+                    .foregroundColor(Theme.muted)
                 Spacer()
                 if let passed {
                     StatusPill(text: passed ? "Passed" : "Below pass", color: passed ? Tone.green : Tone.red)
                 }
+                Text(quiz.gradeMethodText)
+                    .font(Theme.font(.caption))
+                    .foregroundColor(Theme.muted)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
                 Text(quiz.formatMark(grade))
-                    .font(Theme.font(.title2).weight(.bold))
+                    .font(.system(size: 28, weight: .bold))
                     .foregroundColor(Theme.accent)
                 if let maxStr {
                     Text("/ \(maxStr)")
                         .font(Theme.font(.subheadline))
                         .foregroundColor(Theme.muted)
                 }
-                Spacer()
-                Text(quiz.gradeMethodText)
-                    .font(Theme.font(.caption))
-                    .foregroundColor(Theme.muted)
+            }
+            if let ratio {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Theme.line)
+                        Capsule()
+                            .fill(Theme.accent)
+                            .frame(width: max(0, geo.size.width * ratio))
+                    }
+                }
+                .frame(height: 6)
             }
             if let fbText = feedback?.feedbacktext, !fbText.plainText.isEmpty {
                 Rectangle().fill(Theme.line).frame(height: 1)
                 QuizRichHTMLView(html: fbText, font: Theme.read(.footnote), color: Theme.txt)
             }
         }
-        .padding(16)
+        .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glowCard()
+        .glowCard(radius: 18)
     }
 
     private func attemptsCard(_ quiz: QuizInfo) -> some View {
@@ -276,9 +318,9 @@ struct QuizView: View {
             Text("YOUR ATTEMPTS")
                 .font(Theme.font(.caption))
                 .foregroundColor(Theme.muted)
-                .padding(.horizontal, 14)
-                .padding(.top, 14)
-                .padding(.bottom, 8)
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 6)
 
             ForEach(Array(sortedAttempts.enumerated()), id: \.element.id) { idx, att in
                 let canReview = (accessInfo?.canreviewmyattempts?.value ?? true) && att.isFinished
@@ -302,7 +344,7 @@ struct QuizView: View {
                 }
             }
         }
-        .glowCard()
+        .glowCard(radius: 18)
     }
 
     private func attemptRow(_ att: QuizAttempt, quiz: QuizInfo, showChevron: Bool, isLast: Bool) -> some View {
@@ -316,15 +358,17 @@ struct QuizView: View {
                 return quiz.formatMark(sum)
             }()
             if let scaled = quiz.scaledGrade(for: sum), let maxG = quiz.grade?.value {
-                return "Marks: \(rawPart) · Grade: \(quiz.formatMark(scaled)) / \(quiz.formatMark(maxG))"
+                return "Marks \(rawPart) · Grade \(quiz.formatMark(scaled)) / \(quiz.formatMark(maxG))"
             }
-            return "Marks: \(rawPart)"
+            return "Marks \(rawPart)"
         }()
 
-        return HStack(spacing: 12) {
+        return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    Text(title).fontWeight(.semibold).foregroundColor(Theme.txt)
+                    Text(title)
+                        .font(Theme.font(.headline).weight(.bold))
+                        .foregroundColor(Theme.txt)
                     StatusPill(text: att.stateTitle, color: att.stateColor)
                 }
                 if let finish = att.timefinish, finish > 0 {
@@ -345,14 +389,21 @@ struct QuizView: View {
             Spacer()
             if showChevron {
                 Image(systemName: "chevron.right")
-                    .font(Theme.font(.caption))
+                    .font(Theme.font(.subheadline))
                     .foregroundColor(Theme.muted)
             }
         }
-        .padding(14)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .overlay(Rectangle().fill(Theme.line).frame(height: isLast ? 0 : 1), alignment: .bottom)
+        .overlay(
+            Rectangle()
+                .fill(Theme.line)
+                .frame(height: isLast ? 0 : 1)
+                .padding(.horizontal, 16),
+            alignment: .bottom
+        )
     }
 
     @ViewBuilder private func primaryActionSection(_ quiz: QuizInfo) -> some View {
