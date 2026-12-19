@@ -102,8 +102,7 @@ struct QuizView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(module.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(module.name)
         .notebookBack()
         .refreshable { await load() }
         .task { await load() }
@@ -707,8 +706,7 @@ struct QuizPreflightSheet: View {
                 .padding(16)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle(context.resumeAttempt == nil ? "Start Attempt" : "Continue Attempt")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader(context.resumeAttempt == nil ? "Start Attempt" : "Continue Attempt")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
@@ -1188,8 +1186,7 @@ struct QuizAttemptView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(controller.session.quiz.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(controller.session.quiz.name)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 Button("Close") {
@@ -1396,8 +1393,7 @@ struct QuizNavigatorSheet: View {
                 .padding(16)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Quiz Navigation")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader("Quiz Navigation")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { dismiss() }
@@ -1532,8 +1528,7 @@ struct QuizSummaryView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Summary of Attempt")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Summary of Attempt")
         .confirmationDialog("Submit all and finish?", isPresented: $confirmSubmit, titleVisibility: .visible) {
             Button("Submit all and finish", role: .destructive) {
                 Task {
@@ -1663,8 +1658,7 @@ struct QuizReviewView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(title)
         .navigationBarBackButtonHidden(onDone != nil)
         .modifier(QuizReviewBackModifier(isEmbedded: onDone != nil))
         .toolbar {

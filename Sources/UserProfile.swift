@@ -88,8 +88,7 @@ struct UserProfileView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Profile")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Profile")
         .notebookBack()
         .refreshable { await load() }
         .task { await load() }
@@ -478,7 +477,6 @@ struct PhotoViewer: View {
             )
             .onTapGesture(count: 2) { withAnimation { scale = scale > 1 ? 1 : 2.5 } }
         }
-        .navigationTitle(name)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(name)
     }
 }

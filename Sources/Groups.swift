@@ -539,7 +539,7 @@ private struct GroupNavTitle: ViewModifier {
     let title: String
     let embedded: Bool
     func body(content: Content) -> some View {
-        if embedded { content } else { content.navigationTitle(title).navigationBarTitleDisplayMode(.inline).notebookBack() }
+        if embedded { content } else { content.appHeader(title).notebookBack() }
     }
 }
 
@@ -681,8 +681,7 @@ struct GroupWebActionView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(title)
         .task { resolved = await MoodleAPI.shared.autologin(url, userid: app.site?.userid ?? 0) }
     }
 }

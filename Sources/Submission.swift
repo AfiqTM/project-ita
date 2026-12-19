@@ -707,8 +707,7 @@ struct AttendanceView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(module.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(module.name)
         .notebookBack()
         .overlay(alignment: .top) {
             if let t = toast { AppToast(text: t.text, ok: t.ok).padding(.top, 8).transition(.move(edge: .top).combined(with: .opacity)) }
@@ -1253,17 +1252,7 @@ struct AssignmentView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text(module.name)
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundColor(Theme.txt)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
+        .appHeader(module.name)
         .notebookBack()
         .task { await load() }
         .onReceive(NotificationCenter.default.publisher(for: .offlineQueueSent)) { _ in Task { await load() } }

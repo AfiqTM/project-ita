@@ -756,8 +756,7 @@ struct ThemesView: View {
             .padding(24)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Themes")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Themes")
         .notebookBack()
     }
 }

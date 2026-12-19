@@ -201,8 +201,7 @@ private struct DailyToolPicker: View {
                     .font(Theme.font(.footnote)).foregroundColor(Theme.muted).padding(.horizontal, 24)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Add a shortcut")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader("Add a shortcut")
             .topNavFade()
             .toolbar { ToolbarItem(placement: .navigationBarLeading) { Button("Close") { dismiss() }.foregroundColor(Theme.muted) } }
         }
@@ -250,8 +249,7 @@ struct DailyBackTapGuide: View {
                 .padding(20)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Send with Back Tap")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader("Send with Back Tap")
             .topNavFade()
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("Done") { dismiss() }.fontWeight(.semibold) } }
         }

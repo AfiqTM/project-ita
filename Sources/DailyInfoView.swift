@@ -568,8 +568,7 @@ struct DailyEditSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle(existing == nil ? "Add to Noticeboard" : "Edit entry")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader(existing == nil ? "Add to Noticeboard" : "Edit entry")
             .topNavFade()
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {

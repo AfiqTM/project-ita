@@ -427,8 +427,7 @@ struct DevLogsView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Dev tools")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Dev tools")
         .notebookBack()
     }
 

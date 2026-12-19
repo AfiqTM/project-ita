@@ -1132,8 +1132,7 @@ struct StudyPlanTrackerView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Study Plan Tracker")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Study Plan Tracker")
         .notebookBack()
         .toolbar {
             if store.plan != nil {
@@ -1415,8 +1414,7 @@ struct ConcentrationPickerView: View {
                 .padding(16)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Concentration")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader("Concentration")
             .topNavFade()
             .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("Done") { dismiss() } } }
             .confirmationDialog("Switch to \(pending ?? "")?",

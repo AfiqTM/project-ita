@@ -140,6 +140,17 @@ enum Theme {
         return .custom(bold ? f.bold : f.name, size: m.1 * f.scale, relativeTo: m.2)
     }
 
+    /// 19pt bold navigation bar header font matching the active theme.
+    static var navHeaderFont: Font {
+        if let fonts = ThemeStore.shared.theme.interfaceFonts {
+            return .custom(fonts.bold, size: 19, relativeTo: .headline)
+        }
+        if ThemeStore.shared.theme.mono {
+            return .system(size: 19, weight: .bold, design: .monospaced)
+        }
+        return .system(size: 19, weight: .bold)
+    }
+
     /// Corner radius for cards: every theme keeps the rounded shape of the Dark theme
     static func cardRadius(_ r: CGFloat) -> CGFloat { r }
 
@@ -861,6 +872,26 @@ struct NotebookBack: ViewModifier {
     }
 }
 
+/// Left-aligned 19pt bold navigation bar header next to the back button (same style as AssignmentView).
+struct LeftHeaderTitle: ViewModifier {
+    let title: String
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle("")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(Theme.navHeaderFont)
+                        .foregroundColor(Theme.txt)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+    }
+}
+
 /// A card with the theme's glow / outline effect.
 struct FlatCard: ViewModifier {
     var radius: CGFloat = 14
@@ -869,6 +900,7 @@ struct FlatCard: ViewModifier {
     }
 }
 extension View {
+    func appHeader(_ title: String) -> some View { modifier(LeftHeaderTitle(title: title)) }
     func notebookBack(topFade: Bool = true) -> some View { modifier(NotebookBack(topFade: topFade)) }
     func topNavFade(_ enabled: Bool = true) -> some View { modifier(TopNavFade(enabled: enabled)) }
     func flatCard(radius: CGFloat = 14) -> some View { modifier(FlatCard(radius: radius)) }

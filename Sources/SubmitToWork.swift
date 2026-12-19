@@ -44,8 +44,7 @@ struct SubmitToWorkSheet: View {
                 .padding(16)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Submit to work")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader("Submit to work")
             .topNavFade()
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -107,8 +106,7 @@ private struct SubmitWorkList: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(course.subjectName)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(course.subjectName)
         .notebookBack()
         .task { await load() }
     }
@@ -212,8 +210,7 @@ private struct SubmitConfirmView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Submit")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Submit")
         .notebookBack()
         .task { await loadStatus() }
         .confirmationDialog("Submit for grading? You may not be able to change it afterwards.",

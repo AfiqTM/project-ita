@@ -722,8 +722,7 @@ struct SaveToSubjectSheet: View {
                 .padding(16)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("Save to subject")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader("Save to subject")
             .topNavFade()
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -786,8 +785,7 @@ struct MyDriveView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("My Drive")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("My Drive")
         .notebookBack()
         .toolbar {
             if auth.isSignedIn {
@@ -894,8 +892,7 @@ struct DriveFolderView: View {
             .task { await model.load(q: q, auth: auth) }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(folder.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(folder.name)
         .notebookBack()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -945,8 +942,7 @@ struct DrivePreviewView: View {
             .task { if fileURL == nil { await load() } }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(ref.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(ref.name)
         .notebookBack()
         .sheet(isPresented: $showSubmit) { if let fileURL { SubmitToWorkSheet(fileURL: fileURL) } }
         .toolbar {

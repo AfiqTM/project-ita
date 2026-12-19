@@ -297,8 +297,7 @@ struct TodoListView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("To-Do List")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("To-Do List")
         .notebookBack()
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -361,8 +360,7 @@ struct TodoHistoryView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("History")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("History")
         .notebookBack()
         .toolbar {
             if !todos.history.isEmpty {
@@ -456,8 +454,7 @@ struct TodoEditSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle(existing == nil ? "New to-do" : "Edit to-do")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader(existing == nil ? "New to-do" : "Edit to-do")
             .topNavFade()
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
@@ -602,8 +599,7 @@ struct TodoDetailSheet: View {
                 .padding(16)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("To-Do")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader("To-Do")
             .topNavFade()
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { Button("Close") { dismiss() } }

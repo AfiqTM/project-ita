@@ -478,8 +478,7 @@ struct AutoAttendanceView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Auto Attendance")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Auto Attendance")
         .notebookBack()
         .refreshable { await reload() }
         .task { m.userid = uid; await reload() }

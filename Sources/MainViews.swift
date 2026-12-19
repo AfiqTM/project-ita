@@ -1194,8 +1194,7 @@ struct CAMSCalculatorScreen: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Final Exam Calculator")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Final Exam Calculator")
         .notebookBack()
     }
 }

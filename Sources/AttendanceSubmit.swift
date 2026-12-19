@@ -79,8 +79,7 @@ struct AttendanceSubmitView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Submit attendance")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Submit attendance")
         .task {
             // the web view has to use the same cookies, not a new sign-in
             await MoodleAPI.shared.syncCookies()

@@ -732,8 +732,7 @@ struct OfflineSupportScreen: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Offline support")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Offline support")
         .notebookBack()
         .onChange(of: mobile) { v in   // allowed again: catch up now
             guard v, on, let uid = app.site?.userid else { return }

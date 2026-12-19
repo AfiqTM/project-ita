@@ -197,8 +197,7 @@ struct TimetableView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Class Timetable")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Class Timetable")
         .notebookBack()
         .toolbar {
             if store.data != nil {
@@ -492,8 +491,7 @@ private struct TimetableEditor: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle(original == nil ? "Add class" : "Edit class")
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader(original == nil ? "Add class" : "Edit class")
             .topNavFade()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -689,8 +687,7 @@ struct WidgetSettingsView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("UI Preference")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("UI Preference")
         .notebookBack()
     }
 }

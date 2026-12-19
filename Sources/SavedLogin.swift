@@ -333,8 +333,7 @@ struct SavedLoginView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Saved login")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Saved login")
         .notebookBack()
         .onAppear { if user.isEmpty { user = SavedLoginStore.load()?.user ?? "" }; log = LoginLog.load() }
     }

@@ -99,8 +99,7 @@ struct CourseDetailView: View {
         // the photo shows through the navigation bar and the tab strip while the Course tab is at the top; the bar's own
         // background is always hidden, so everything up there fades together with the photo
         .toolbarBackground(Visibility.hidden, for: .navigationBar)
-        .navigationTitle(course.prettyShort ?? course.prettyFull)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(course.prettyShort ?? course.prettyFull)
         .notebookBack(topFade: false)
         // the open tab goes away when its last item is removed
         .onChange(of: tabs) { new in if !new.contains(tab) { tab = .course } }
@@ -393,8 +392,7 @@ struct FolderView: View {
             .glowCard().padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(module.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(module.name)
         .notebookBack()
     }
 }
@@ -421,8 +419,7 @@ struct FileViewer: View {
             }
         }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .appHeader(title)
             .notebookBack(topFade: false)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -503,8 +500,7 @@ struct ForumView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(title)
         .notebookBack()
         .refreshable { await load() }
         .task {
@@ -553,8 +549,7 @@ struct PostsView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(title)
         .notebookBack()
         .task {
             await OfflineCache.paintFromCache { await load() }
@@ -730,8 +725,7 @@ struct WebActivityView: View {
             else { ProgressView().tint(Theme.accent).frame(maxWidth: .infinity, maxHeight: .infinity) }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(title)
         .notebookBack(topFade: false)
         .task {
             resolved = await MoodleAPI.shared.autologin(url, userid: app.site?.userid ?? 0)
@@ -761,7 +755,7 @@ struct ModuleLoaderView: View {
             } else {
                 ProgressView().tint(Theme.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Theme.bg.ignoresSafeArea())
-                    .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+                    .appHeader(title)
             }
         }
         .task {
@@ -880,8 +874,7 @@ struct PageModuleView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(module.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(module.name)
         .notebookBack()
         // links to files on the site open in the app's viewer; other links go to Safari
         .environment(\.openURL, OpenURLAction { url in

@@ -44,8 +44,7 @@ struct SemesterResourcesView: View {
             .padding(24)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Semester Resources")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Semester Resources")
         .notebookBack()
     }
 
@@ -86,8 +85,7 @@ struct PDFScreen: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(resource.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(resource.title)
         .notebookBack(topFade: false)
         .toolbar {
             if let url = resource.url {

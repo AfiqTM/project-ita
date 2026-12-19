@@ -327,8 +327,7 @@ struct ChatListView: View {
                 Text("This only removes the chat from your view. The other person will still have it.")
             }
         }
-        .navigationTitle("Messages")
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader("Messages")
         .topNavFade()
     }
 
@@ -494,8 +493,7 @@ struct ChatThreadView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle(selecting ? "\(selected.count) selected" : conv.title)
-        .navigationBarTitleDisplayMode(.inline)
+        .appHeader(selecting ? "\(selected.count) selected" : conv.title)
         .topNavFade()
         // No back arrow: go back by swiping right from anywhere (EdgeSwipeBack, bottom of this file).
         // The gesture is switched off while selecting so a stray swipe can't leave the screen.
