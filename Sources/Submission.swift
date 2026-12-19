@@ -1112,7 +1112,6 @@ struct AssignmentView: View {
     @State private var introFiles: [IntroFile] = []      // files the lecturer attached to the assignment
     @State private var showShare = false
     @State private var sharePick: SharePick?             // submitted / feedback files being shared (picker sheet)
-    @State private var courseTitle = ""
     @State private var graderName: String? = nil
     /// Offline and nothing saved about this assignment yet: a basic form (text + files) is shown so it can still be queued
     @State private var limited = false
@@ -1258,19 +1257,11 @@ struct AssignmentView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                VStack(alignment: .leading, spacing: 1) {
-                    if !courseTitle.isEmpty {
-                        Text(courseTitle)
-                            .font(Theme.font(.caption))
-                            .foregroundColor(Theme.accent)
-                            .lineLimit(1)
-                    }
-                    Text(module.name)
-                        .font(.system(size: 19, weight: .bold))
-                        .foregroundColor(Theme.txt)
-                        .lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(module.name)
+                    .font(.system(size: 19, weight: .bold))
+                    .foregroundColor(Theme.txt)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .notebookBack()
@@ -1928,10 +1919,6 @@ struct AssignmentView: View {
         do {
             let r: AssignResp = try await MoodleAPI.shared.call(
                 "mod_assign_get_assignments", ["courseids": [courseId]])
-            if let c = r.courses.first, let fn = c.fullname, !fn.isEmpty {
-                courseTitle = Course(id: courseId, fullname: fn, shortname: c.shortname,
-                                     progress: nil, isfavourite: nil, hidden: nil, courseimage: nil).cardTitle
-            }
             assign = r.courses.first?.assignments.first { $0.cmid == module.id }
             limited = false
             error = nil
