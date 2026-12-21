@@ -725,7 +725,7 @@ struct WidgetSettingsView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .appHeader("UI Preference")
+        .appHeader("Preferences")
         .notebookBack()
     }
 }

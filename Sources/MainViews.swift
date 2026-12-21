@@ -1375,8 +1375,8 @@ struct ProfileView: View {
                                    subtitle: themes.theme.name, showLine: true)
                     }
                     NavigationLink(value: OthersRoute.widgetSettings) {
-                        ProfileRow(icon: "rectangle.3.group", title: "UI Preference",
-                                   subtitle: "Course cards and home-screen widgets", showLine: true)
+                        ProfileRow(icon: "rectangle.3.group", title: "Preferences",
+                                   subtitle: "Course cards, alerts, and widgets", showLine: true)
                     }
                     NavigationLink { SavedLoginView() } label: {
                         ProfileRow(icon: "key", title: "Saved login",
