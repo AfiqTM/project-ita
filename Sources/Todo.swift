@@ -214,7 +214,36 @@ private extension View {
     }
 }
 
-private func dueText(_ d: Date) -> String { d.formatted(date: .abbreviated, time: .shortened) }
+private let todoDueFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "d MMM yyyy 'at' h:mm a"
+    return f
+}()
+
+private let todoMonthYearFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "MMMM yyyy"
+    return f
+}()
+
+private let todoDayHeaderFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.dateFormat = "d MMM yyyy"
+    return f
+}()
+
+private func dueText(_ d: Date) -> String { todoDueFormatter.string(from: d) }
+private func monthYearText(_ d: Date) -> String { todoMonthYearFormatter.string(from: d) }
+private func dayHeaderText(_ d: Date) -> String { todoDayHeaderFormatter.string(from: d) }
+
+private func startOfMonth(for date: Date) -> Date {
+    let cal = Calendar.current
+    let comps = cal.dateComponents([.year, .month], from: date)
+    return cal.date(from: comps) ?? date
+}
 
 // MARK: - Row
 
@@ -225,37 +254,210 @@ struct TodoRow: View {
 
     private var overdue: Bool { item.due < Date() }
 
+    private var metaLine: String {
+        if showSubject, let n = item.courseName, !n.isEmpty {
+            return item.kind == .other ? n : "\(n), \(item.kind.title)"
+        }
+        return item.kind.title
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Button(action: onDone) {
-                Image(systemName: "circle").font(Theme.font(.title2)).foregroundColor(Theme.accent)
+                Image(systemName: "circle")
+                    .font(Theme.font(.title2))
+                    .foregroundColor(Theme.accent)
             }
             .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 5) {
-                Text(item.title).fontWeight(.semibold).foregroundColor(Theme.txt)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(item.title)
+                    .font(Theme.font(.headline))
+                    .foregroundColor(Theme.txt)
                     .multilineTextAlignment(.leading)
                 if let d = item.notes, !d.isEmpty {
-                    Text(d).font(Theme.read(.subheadline)).foregroundColor(Theme.muted)
-                        .lineLimit(3).multilineTextAlignment(.leading)
+                    Text(d)
+                        .font(Theme.read(.footnote))
+                        .foregroundColor(Theme.muted)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
                 }
-                if showSubject, let n = item.courseName {
-                    Label(n, systemImage: item.kind.icon)
-                        .font(Theme.font(.caption)).foregroundColor(Theme.accent)
-                } else if !showSubject {
-                    Label(item.kind.title, systemImage: item.kind.icon)
-                        .font(Theme.font(.caption)).foregroundColor(Theme.accent)
-                }
+                Text(metaLine)
+                    .font(Theme.font(.caption))
+                    .foregroundColor(Theme.accent.opacity(0.9))
+                    .multilineTextAlignment(.leading)
                 Text("\(item.kind.dueLabel) \(dueText(item.due))")
                     .font(Theme.font(.caption))
-                    .foregroundColor(overdue ? Color.red.opacity(0.85) : Theme.muted)
+                    .foregroundColor(overdue ? Color(hex: ThemeStore.shared.palette.red) : Theme.accent.opacity(0.85))
             }
             Spacer(minLength: 0)
         }
-        .padding(14)
+        .padding(15)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
         .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Calendar
+
+private enum CalendarCell: Identifiable {
+    case blank(Int)
+    case day(Int, Date)
+
+    var id: String {
+        switch self {
+        case .blank(let idx): return "b-\(idx)"
+        case .day(let d, _): return "d-\(d)"
+        }
+    }
+}
+
+private struct TodoCalendarCard: View {
+    @Binding var displayedMonth: Date
+    @Binding var selectedDate: Date
+    let dueDayKeys: Set<DateComponents>
+
+    private let cal = Calendar.current
+    private let weekdays = ["M", "T", "W", "T", "F", "S", "S"]
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+
+    private var cells: [CalendarCell] {
+        let firstOfMonth = startOfMonth(for: displayedMonth)
+        guard let range = cal.range(of: .day, in: .month, for: firstOfMonth) else { return [] }
+        let weekday = cal.component(.weekday, from: firstOfMonth) // 1 = Sun ... 7 = Sat
+        let leadingBlanks = (weekday + 5) % 7                     // Monday-first
+        var out: [CalendarCell] = (0..<leadingBlanks).map { .blank($0) }
+        for day in range {
+            if let date = cal.date(byAdding: .day, value: day - 1, to: firstOfMonth) {
+                out.append(.day(day, date))
+            }
+        }
+        return out
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            // Header row
+            HStack {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        let today = cal.startOfDay(for: Date())
+                        selectedDate = today
+                        displayedMonth = startOfMonth(for: today)
+                    }
+                } label: {
+                    Text(monthYearText(displayedMonth))
+                        .font(Theme.font(.title3).weight(.bold))
+                        .foregroundColor(Theme.txt)
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                HStack(spacing: 8) {
+                    navButton(systemName: "chevron.left", delta: -1)
+                    navButton(systemName: "chevron.right", delta: 1)
+                }
+            }
+
+            // Weekday labels + divider
+            VStack(spacing: 8) {
+                LazyVGrid(columns: columns, spacing: 0) {
+                    ForEach(Array(weekdays.enumerated()), id: \.offset) { _, label in
+                        Text(label)
+                            .font(Theme.font(.caption2).weight(.medium))
+                            .foregroundColor(Theme.muted)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                Rectangle()
+                    .fill(Theme.line)
+                    .frame(height: 1)
+            }
+
+            // Days grid
+            LazyVGrid(columns: columns, spacing: 8) {
+                ForEach(cells) { cell in
+                    switch cell {
+                    case .blank:
+                        Color.clear.frame(height: 40)
+                    case .day(let day, let date):
+                        dayCell(day: day, date: date)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .glowCard(radius: 16)
+    }
+
+    private func navButton(systemName: String, delta: Int) -> some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.18)) {
+                if let next = cal.date(byAdding: .month, value: delta, to: displayedMonth) {
+                    displayedMonth = startOfMonth(for: next)
+                }
+            }
+        } label: {
+            Image(systemName: systemName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Theme.accent)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(Theme.surface2))
+                .overlay(Circle().stroke(Theme.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func dayCell(day: Int, date: Date) -> some View {
+        let isSelected = cal.isDate(date, inSameDayAs: selectedDate)
+        let isToday = cal.isDateInToday(date)
+        let w = cal.component(.weekday, from: date)
+        let isWeekend = (w == 1 || w == 7)
+        let hasTask = dueDayKeys.contains(cal.dateComponents([.year, .month, .day], from: date))
+
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                if isSelected && !isToday {
+                    selectedDate = cal.startOfDay(for: Date())
+                } else {
+                    selectedDate = cal.startOfDay(for: date)
+                }
+            }
+        } label: {
+            ZStack {
+                if isSelected {
+                    Circle()
+                        .fill(Theme.accent)
+                        .shadow(
+                            color: ThemeStore.shared.theme.isNotebook ? .clear : Theme.accent.opacity(0.35),
+                            radius: 8, x: 0, y: 0
+                        )
+                } else if isToday {
+                    Circle()
+                        .stroke(Theme.accent.opacity(0.55), lineWidth: 1.2)
+                }
+
+                Text("\(day)")
+                    .font(Theme.font(.subheadline).weight(isSelected ? .bold : .regular))
+                    .foregroundColor(
+                        isSelected ? Theme.onAccent
+                        : (isToday ? Theme.accent : (isWeekend ? Theme.muted : Theme.txt))
+                    )
+            }
+            .frame(width: 38, height: 38)
+            .overlay(alignment: .bottom) {
+                if hasTask {
+                    Circle()
+                        .fill(isSelected ? Theme.onAccent : Theme.accent)
+                        .frame(width: 4, height: 4)
+                        .padding(.bottom, isSelected ? 4 : 1)
+                }
+            }
+            .frame(maxWidth: .infinity, height: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -265,33 +467,109 @@ struct TodoListView: View {
     @EnvironmentObject var todos: TodoStore
     @State private var showAdd = false
     @State private var editing: TodoItem?
+    @State private var displayedMonth: Date = startOfMonth(for: Date())
+    @State private var selectedDate: Date = Calendar.current.startOfDay(for: Date())
+
+    private let cal = Calendar.current
+
+    private var defaultDueForSelectedDate: Date? {
+        if cal.isDateInToday(selectedDate) { return nil }
+        return cal.date(bySettingHour: 23, minute: 59, second: 0, of: selectedDate)
+    }
 
     var body: some View {
+        let list = todos.pending
+        let startOfToday = cal.startOfDay(for: Date())
+        let startOfTomorrow = cal.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday
+        let isViewingToday = cal.isDateInToday(selectedDate)
+        let selectedDayItems = list.filter { cal.isDate($0.due, inSameDayAs: selectedDate) }
+        let upcomingItems = list.filter { $0.due >= startOfTomorrow }
+        let missedItems = list.filter { $0.due < startOfToday }
+        let dueDayKeys = Set(list.map { cal.dateComponents([.year, .month, .day], from: $0.due) })
+
         ScrollView {
-            VStack(spacing: 14) {
-                let list = todos.pending
-                if list.isEmpty {
+            VStack(alignment: .leading, spacing: 18) {
+                // Selected Day / Today section
+                if isViewingToday {
+                    if !selectedDayItems.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            sectionHeader("Today")
+                            VStack(spacing: 10) {
+                                ForEach(selectedDayItems) { item in todoCard(item) }
+                            }
+                        }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            sectionHeader(dayHeaderText(selectedDate))
+                            Spacer()
+                            Button("Today") {
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    let today = cal.startOfDay(for: Date())
+                                    selectedDate = today
+                                    displayedMonth = startOfMonth(for: today)
+                                }
+                            }
+                            .font(Theme.font(.caption).weight(.semibold))
+                            .foregroundColor(Theme.accent)
+                            .buttonStyle(.plain)
+                        }
+
+                        if selectedDayItems.isEmpty {
+                            Text("Nothing due on \(dayHeaderText(selectedDate))")
+                                .font(Theme.font(.subheadline))
+                                .foregroundColor(Theme.muted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(15)
+                                .glowCard(radius: 14)
+                        } else {
+                            VStack(spacing: 10) {
+                                ForEach(selectedDayItems) { item in todoCard(item) }
+                            }
+                        }
+                    }
+                }
+
+                // Calendar card (always shown)
+                TodoCalendarCard(
+                    displayedMonth: $displayedMonth,
+                    selectedDate: $selectedDate,
+                    dueDayKeys: dueDayKeys
+                )
+
+                // Empty state when there are no pending tasks at all
+                if list.isEmpty && isViewingToday {
                     VStack(spacing: 8) {
                         TodoBookIcon(size: 40).foregroundColor(Theme.accent)
                         Text("Nothing to do").foregroundColor(Theme.txt).fontWeight(.semibold)
                         Text("Tap + to add work, an extra class or a chapter to revise.")
                             .font(Theme.font(.footnote)).foregroundColor(Theme.muted).multilineTextAlignment(.center)
                     }
-                    .padding(.vertical, 40).frame(maxWidth: .infinity)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(list) { item in
-                            TodoRow(item: item) { withAnimation { todos.complete(item.id) } }
-                                .contextMenu {
-                                    Button { editing = item } label: { Label("Edit", systemImage: "pencil") }
-                                    Button(role: .destructive) { todos.delete(item.id) } label: {
-                                        Label("Delete", systemImage: "trash")
-                                    }
-                                }
-                                .onTapGesture { editing = item }
+                    .padding(.vertical, 32)
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity)
+                    .glowCard(radius: 14)
+                }
+
+                // Upcoming section
+                if !upcomingItems.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        sectionHeader("Upcoming")
+                        VStack(spacing: 10) {
+                            ForEach(upcomingItems) { item in todoCard(item) }
                         }
                     }
-                    .glowCard()
+                }
+
+                // Missed section
+                if !missedItems.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        sectionHeader("Missed")
+                        VStack(spacing: 10) {
+                            ForEach(missedItems) { item in todoCard(item) }
+                        }
+                    }
                 }
             }
             .padding(16)
@@ -305,8 +583,27 @@ struct TodoListView: View {
                 Button { showAdd = true } label: { Image(systemName: "plus") }
             }
         }
-        .sheet(isPresented: $showAdd) { TodoEditSheet() }
+        .sheet(isPresented: $showAdd) { TodoEditSheet(defaultDue: defaultDueForSelectedDate) }
         .sheet(item: $editing) { TodoEditSheet(existing: $0) }
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(Theme.font(.headline))
+            .foregroundColor(Theme.txt.opacity(0.85))
+            .padding(.leading, 2)
+    }
+
+    private func todoCard(_ item: TodoItem) -> some View {
+        TodoRow(item: item) { withAnimation { todos.complete(item.id) } }
+            .glowCard(radius: 14)
+            .contextMenu {
+                Button { editing = item } label: { Label("Edit", systemImage: "pencil") }
+                Button(role: .destructive) { todos.delete(item.id) } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+            .onTapGesture { editing = item }
     }
 }
 
@@ -392,13 +689,14 @@ struct TodoEditSheet: View {
     @State private var courseId: Int?
     @State private var due: Date
 
-    init(existing: TodoItem? = nil) {
+    init(existing: TodoItem? = nil, defaultDue: Date? = nil) {
         self.existing = existing
         _title = State(initialValue: existing?.title ?? "")
         _notes = State(initialValue: existing?.notes ?? "")
         _kind = State(initialValue: existing?.kind ?? .work)
         _courseId = State(initialValue: existing?.courseId)
         _due = State(initialValue: existing?.due
+                     ?? defaultDue
                      ?? Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date())
     }
 
@@ -535,13 +833,13 @@ struct CourseTodoTab: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
+            VStack(spacing: 10) {
                 ForEach(todos.pending(for: courseId)) { item in
                     TodoRow(item: item, showSubject: false) { withAnimation { todos.complete(item.id) } }
+                        .glowCard(radius: 14)
                         .onTapGesture { selected = item }
                 }
             }
-            .glowCard()
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
