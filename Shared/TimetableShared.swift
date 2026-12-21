@@ -254,6 +254,7 @@ struct WaterFill: View {
     let level: Double
     var scale: CGFloat = 1
     var animated = false      // the app moves the surface; a widget can only show one still picture
+    var gradientRange: ClosedRange<Double> = 0...1   // slice of the day's combined gradient (lighter top -> darker bottom)
 
     private let tan = Color(red: 0xD2 / 255, green: 0xB4 / 255, blue: 0x8C / 255)
 
@@ -269,9 +270,11 @@ struct WaterFill: View {
 
     private func layer(_ phase: Double) -> some View {
         let amp = 1.7 * scale
+        let topOpacity = 0.26 + (0.08 - 0.26) * gradientRange.lowerBound
+        let bottomOpacity = 0.26 + (0.08 - 0.26) * gradientRange.upperBound
         return ZStack {
             WaterShape(level: level, phase: phase, amp: amp)
-                .fill(LinearGradient(colors: [tan.opacity(0.08), tan.opacity(0.26)], startPoint: .top, endPoint: .bottom))
+                .fill(LinearGradient(colors: [tan.opacity(topOpacity), tan.opacity(bottomOpacity)], startPoint: .top, endPoint: .bottom))
             if level > 0.005 && level < 0.995 {
                 WaterShape(level: level, phase: phase, amp: amp, line: true)
                     .stroke(tan.opacity(0.85), style: StrokeStyle(lineWidth: 1.3 * scale, lineCap: .round, lineJoin: .round))
@@ -306,6 +309,8 @@ struct TimetableGrid: View {
         let today = TimetableText.weekday(now)
         let days = data.days
         let fullColor = renderingMode == .fullColor
+        let dayClasses = Dictionary(grouping: data.classes, by: \.day)
+            .mapValues { $0.sorted { $0.startMin < $1.startMin } }
         VStack(spacing: 4 * scale) {
             // the day names
             HStack(alignment: .top, spacing: 3 * scale) {
@@ -325,11 +330,15 @@ struct TimetableGrid: View {
             ForEach(data.slots, id: \.self) { slot in
                 HStack(alignment: .top, spacing: 3 * scale) {
                     ForEach(days, id: \.self) { d in
+                        let list = dayClasses[d] ?? []
+                        let total = max(1, list.count)
                         VStack(spacing: 4 * scale) {
                             ForEach(data.classes.filter { $0.day == d && $0.startMin == slot }) { c in
+                                let idx = list.firstIndex(where: { $0.id == c.id }) ?? 0
+                                let slice = (Double(idx) / Double(total))...(Double(idx + 1) / Double(total))
                                 TimetableBlock(c: c, accent: accent, text: text, muted: muted, scale: scale,
                                                progress: c.progress(at: now), animated: animated, textScale: textScale,
-                                               showCards: showCards, timeOnTop: timeOnTop)
+                                               showCards: showCards, timeOnTop: timeOnTop, gradientRange: slice)
                                     .contentShape(Rectangle())
                                     .onTapGesture { onSelect?(c) }
                             }
@@ -356,6 +365,7 @@ struct TimetableBlock: View {
     var textScale: CGFloat = 1
     var showCards = false
     var timeOnTop = false
+    var gradientRange: ClosedRange<Double> = 0...1
 
     private let tan = Color(red: 0xD2 / 255, green: 0xB4 / 255, blue: 0x8C / 255)
 
@@ -392,7 +402,7 @@ struct TimetableBlock: View {
                 if showCards {
                     RoundedRectangle(cornerRadius: r, style: .continuous).fill(tan.opacity(0.08))
                 }
-                if let p = progress { WaterFill(level: p, scale: k, animated: animated) }
+                if let p = progress { WaterFill(level: p, scale: k, animated: animated, gradientRange: gradientRange) }
             }
             .clipShape(RoundedRectangle(cornerRadius: r, style: .continuous))
         )
