@@ -124,10 +124,13 @@ enum TimetableText {
 }
 
 extension TimetableClass {
-    /// 0...1 while this class is running today, 1.0 once it has ended today, otherwise nil.
+    /// 1.0 for earlier days this week or classes already ended today, 0...1 while running today, otherwise nil.
     /// The water in its box fills from top to bottom.
     func progress(at date: Date) -> Double? {
-        guard day == TimetableText.weekday(date), endMin > startMin else { return nil }
+        guard endMin > startMin else { return nil }
+        let today = TimetableText.weekday(date)   // 1 = Mon ... 7 = Sun
+        if day < today { return 1.0 }
+        guard day == today else { return nil }
         let m = TimetableText.exactMinutes(date)
         guard m >= Double(startMin) else { return nil }
         if m >= Double(endMin) { return 1.0 }
