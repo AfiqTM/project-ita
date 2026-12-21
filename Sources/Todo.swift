@@ -454,7 +454,8 @@ private struct TodoCalendarCard: View {
                         .padding(.bottom, isSelected ? 4 : 1)
                 }
             }
-            .frame(maxWidth: .infinity, height: 40)
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
