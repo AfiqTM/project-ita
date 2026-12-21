@@ -330,7 +330,7 @@ struct AssignmentsTabView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Tasks").foregroundColor(Theme.txt).textGlow(radius: 4).rocksHeading(16, normal: .title3.weight(.semibold), pt: 20)
+                Text("Tasks").foregroundColor(Theme.txt).textGlow(radius: 4).rocksHeading(16, normal: Theme.navHeaderFont, pt: 19)
                 filterBar
                 rangeBar
                 if let error = model.error { Text(error).font(Theme.font(.footnote)).foregroundColor(Theme.muted) }

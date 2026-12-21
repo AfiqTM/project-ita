@@ -1020,7 +1020,7 @@ struct AlertsView: View {
             LazyVStack(spacing: 14) {
                 // title on the left, like Tasks and My courses
                 Text("Alerts").foregroundColor(Theme.txt).textGlow(radius: 4)
-                    .rocksHeading(16, normal: .title3.weight(.semibold), pt: 20)
+                    .rocksHeading(16, normal: Theme.navHeaderFont, pt: 19)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 4)   // just slightly to the right of the boxes' edge
                 if !items.isEmpty || !mutedStore.rules.isEmpty {
@@ -1310,7 +1310,7 @@ struct ProfileView: View {
             VStack(alignment: .leading, spacing: 18) {
                 // title on the left; the page pads 16 like Tasks, My courses and Alerts, so the boxes start where the title starts
                 Text("Others").foregroundColor(Theme.txt).textGlow(radius: 4)
-                    .rocksHeading(16, normal: .title3.weight(.semibold), pt: 20)
+                    .rocksHeading(16, normal: Theme.navHeaderFont, pt: 19)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 // 1. account
                 sectionTitle("Account")
