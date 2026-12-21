@@ -92,6 +92,8 @@ final class AppState: ObservableObject {
         OfflineQueue.shared.clear()
         OfflineMonitor.shared.usingCache = false
         ActivityCache.shared.clear()
+        MutedAlertsStore.shared.unmuteAll()
+        UserDefaults.standard.removeObject(forKey: "notif.seenAlertKeys")
         WKWebsiteDataStore.default().removeData(
             ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
             modifiedSince: .distantPast) {}

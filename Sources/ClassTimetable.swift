@@ -582,6 +582,9 @@ struct WidgetSettingsView: View {
     @AppStorage(CoursePreviewStore.strengthKey) private var titleStrength = CoursePreviewStore.defaultStrength
     @AppStorage(BicsDisplayFont.previousStyleKey) private var usePreviousStyle = false
     @AppStorage(CoursePreviewStore.codeSizeKey) private var codeSize = CoursePreviewStore.defaultCodeSize
+    @AppStorage(AlertPreferences.groupDuplicatesKey) private var groupDuplicateAlerts = true
+    @AppStorage(AlertPreferences.manualMarkReadKey) private var manualMarkAlertsRead = false
+    @ObservedObject private var mutedAlerts = MutedAlertsStore.shared
 
     private func sectionTitle(_ t: String) -> some View {
         Text(t).font(ThemeStore.shared.theme.isNotebook ? Theme.font(.subheadline) : Theme.font(.footnote).weight(.semibold))
@@ -681,6 +684,41 @@ struct WidgetSettingsView: View {
                         isOn: $model.settings.timeOnTop,
                         showLine: false
                     )
+                }
+                .glowCard()
+
+                sectionTitle("Alerts")
+                VStack(spacing: 0) {
+                    toggleRow(
+                        title: "Group duplicate alerts",
+                        subtitle: "Hide duplicate Moodle retry alerts and stack multiple updates from the same thread.",
+                        isOn: $groupDuplicateAlerts,
+                        showLine: true
+                    )
+                    toggleRow(
+                        title: "Mark alerts as read manually",
+                        subtitle: "Show the Mark all read button instead of marking alerts read automatically when opening the Alerts tab.",
+                        isOn: $manualMarkAlertsRead,
+                        showLine: !mutedAlerts.rules.isEmpty
+                    )
+                    if !mutedAlerts.rules.isEmpty {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Muted alert threads")
+                                    .foregroundColor(Theme.txt).fontWeight(.semibold).textGlow(radius: 3)
+                                Text("\(mutedAlerts.rules.count) muted")
+                                    .font(Theme.font(.caption)).foregroundColor(Theme.muted)
+                            }
+                            Spacer(minLength: 8)
+                            Button("Unmute all") {
+                                mutedAlerts.unmuteAll()
+                            }
+                            .font(Theme.font(.footnote).weight(.semibold))
+                            .foregroundColor(Theme.accent)
+                        }
+                        .padding(ThemeStore.shared.theme.isNotebook ? 16 : 14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 .glowCard()
             }

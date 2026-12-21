@@ -225,7 +225,13 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     /// background refresh, so the number stays right even when the app isn't open.
     private func updateIconBadge(_ uid: Int) async {
         var alerts: Int?
-        if let n: Int = try? await MoodleAPI.shared.call(
+        let group = AlertPreferences.groupDuplicates
+        let muted = MutedAlertsStore.shared.mutedKeySet
+        if group || !muted.isEmpty {
+            if let r = await popupFeed(uid: uid, maxAge: 10) {
+                alerts = AlertGrouper.unreadCount(in: r.notifications, mutedKeys: muted, groupDuplicates: group)
+            }
+        } else if let n: Int = try? await MoodleAPI.shared.call(
             "message_popup_get_unread_popup_notification_count", ["useridto": uid]) {
             alerts = n
         } else if let r: NotifResp = try? await MoodleAPI.shared.call(
@@ -259,7 +265,24 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
         guard let last else { return }   // very first run: remember what exists, don't notify for old items
 
         let fresh = r.notifications.filter { $0.id > last && $0.read != true }.sorted { $0.id < $1.id }
-        for n in fresh.suffix(5) {
+        let now = Date().timeIntervalSince1970
+        let seenKeyStorage = "notif.seenAlertKeys"
+        var seenKeys = ((defaults.dictionary(forKey: seenKeyStorage) as? [String: Double]) ?? [:])
+            .filter { now - $0.value < 172_800 }
+        let group = AlertPreferences.groupDuplicates
+        let muted = MutedAlertsStore.shared.mutedKeySet
+        var postedCount = 0
+
+        for n in fresh {
+            if muted.contains(n.muteKey) { continue }
+            let key = n.cloneKey
+            if group {
+                if let seenAt = seenKeys[key], now - seenAt < 86_400 { continue }
+                seenKeys[key] = now
+            }
+            if postedCount >= 5 { continue }
+            postedCount += 1
+
             let copy = AlertCopy(n)
             if copy.isFormatted {
                 let activities = copy.activities
@@ -285,6 +308,7 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
             }
             await post(id: "alert.\(n.id)", title: "New alert", body: body)
         }
+        defaults.set(seenKeys, forKey: seenKeyStorage)
     }
 
     private func checkMessages(_ uid: Int) async {

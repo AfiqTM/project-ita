@@ -137,7 +137,7 @@ struct RootView: View {
                 .badge(assignments.badgeCount)
                 .tag(1)
             NavigationStack {
-                AlertsView(badge: notifs) { openTask(.activity($0)) }
+                AlertsView(badge: notifs, active: tab == 2) { openTask(.activity($0)) }
             }
                 .id(navigationReset)
                 .tabItem { Label("Alerts", systemImage: "bell") }
@@ -815,6 +815,19 @@ final class NotifBadgeModel: ObservableObject {
     @Published var count = 0
 
     func refresh(uid: Int) async {
+        let group = AlertPreferences.groupDuplicates
+        let muted = MutedAlertsStore.shared.mutedKeySet
+        if group || !muted.isEmpty {
+            if let r = await NotificationManager.shared.popupFeed(uid: uid, maxAge: 10) {
+                count = AlertGrouper.unreadCount(in: r.notifications, mutedKeys: muted, groupDuplicates: group)
+                return
+            }
+            if let r: NotifResp = try? await MoodleAPI.shared.call(
+                "message_popup_get_popup_notifications", ["useridto": uid]) {
+                count = AlertGrouper.unreadCount(in: r.notifications, mutedKeys: muted, groupDuplicates: group)
+            }
+            return
+        }
         do {
             let n: Int = try await MoodleAPI.shared.call(
                 "message_popup_get_unread_popup_notification_count", ["useridto": uid])
@@ -856,18 +869,151 @@ extension Notif {
 
 struct AlertsView: View {
     @ObservedObject var badge: NotifBadgeModel
+    var active: Bool = true
     let openActivity: (AlertActivityDestination) -> Void
     @State private var activityChoices: [AlertCopy.Activity] = []
     @State private var choosingActivity = false
     @EnvironmentObject var app: AppState
+    @EnvironmentObject var catalog: CourseCatalog
+    @ObservedObject private var mutedStore = MutedAlertsStore.shared
+    @AppStorage(AlertPreferences.groupDuplicatesKey) private var groupDuplicates = true
+    @AppStorage(AlertPreferences.manualMarkReadKey) private var manualMarkRead = false
     @State private var items: [Notif] = []
     @State private var readIds: Set<Int> = []
     @State private var loading = true
     @State private var error: String?
+    @State private var onlyUnread = false
+    @State private var courseFilter: String? = nil
+    @State private var expandedThreads: Set<Int> = []
 
     private var uid: Int { app.site?.userid ?? 0 }
     private func isRead(_ n: Notif) -> Bool { n.read == true || readIds.contains(n.id) }
-    private var unread: Int { items.filter { !isRead($0) }.count }
+
+    private var groupedEntries: [AlertEntry] {
+        AlertGrouper.build(
+            from: items,
+            readIds: readIds,
+            mutedKeys: mutedStore.mutedKeySet,
+            groupDuplicates: groupDuplicates
+        )
+    }
+
+    private var availableCourses: [(key: String, label: String)] {
+        var map: [String: String] = [:]
+        for entry in groupedEntries {
+            if let c = entry.primary.resolvedCourse(from: catalog.coursesWithPast) {
+                map[c.key] = c.label
+            }
+        }
+        return map.map { ($0.key, $0.value) }.sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+    }
+
+    private var visibleEntries: [AlertEntry] {
+        groupedEntries.filter { entry in
+            if manualMarkRead && onlyUnread && !entry.isUnread { return false }
+            if let cf = courseFilter {
+                let resolved = entry.primary.resolvedCourse(from: catalog.coursesWithPast)
+                if resolved?.key != cf { return false }
+            }
+            return true
+        }
+    }
+
+    private var unread: Int { groupedEntries.filter(\.isUnread).count }
+
+    private func filterPill(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.font(.footnote).weight(.semibold))
+                .foregroundColor(on ? Theme.onAccent : Theme.txt)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(on ? Theme.accent : Theme.surface2)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(on ? Color.clear : Theme.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            if manualMarkRead {
+                filterPill("All", on: !onlyUnread) { onlyUnread = false }
+                filterPill("Unread", on: onlyUnread) { onlyUnread = true }
+            }
+
+            if !availableCourses.isEmpty {
+                let currentLabel = courseFilter.flatMap { key in
+                    availableCourses.first(where: { $0.key == key })?.label
+                } ?? "All subjects"
+                Menu {
+                    Button {
+                        courseFilter = nil
+                    } label: {
+                        if courseFilter == nil { Label("All subjects", systemImage: "checkmark") }
+                        else { Text("All subjects") }
+                    }
+                    ForEach(availableCourses, id: \.key) { course in
+                        Button {
+                            courseFilter = course.key
+                        } label: {
+                            if courseFilter == course.key { Label(course.label, systemImage: "checkmark") }
+                            else { Text(course.label) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(currentLabel)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .font(Theme.font(.footnote).weight(.semibold))
+                    .foregroundColor(courseFilter == nil ? Theme.txt : Theme.onAccent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(courseFilter == nil ? Theme.surface2 : Theme.accent)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(courseFilter == nil ? Theme.line : Color.clear, lineWidth: 1))
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            if !mutedStore.rules.isEmpty {
+                Menu {
+                    ForEach(mutedStore.rules) { rule in
+                        Button {
+                            mutedStore.unmute(rule.key)
+                            syncBadgeCount()
+                        } label: {
+                            Label("Unmute: \(rule.title)", systemImage: "bell")
+                        }
+                    }
+                    Divider()
+                    Button {
+                        mutedStore.unmuteAll()
+                        syncBadgeCount()
+                    } label: {
+                        Label("Unmute all", systemImage: "bell.badge")
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "bell.slash")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("\(mutedStore.rules.count) muted")
+                    }
+                    .font(Theme.font(.caption).weight(.semibold))
+                    .foregroundColor(Theme.muted)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Theme.surface2)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(Theme.line, lineWidth: 1))
+                }
+            }
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -877,18 +1023,49 @@ struct AlertsView: View {
                     .rocksHeading(16, normal: .title3.weight(.semibold), pt: 20)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 4)   // just slightly to the right of the boxes' edge
+                if !items.isEmpty || !mutedStore.rules.isEmpty {
+                    filterBar
+                }
                 if let error { Text(error).font(Theme.font(.footnote)).foregroundColor(Theme.muted) }
-                ForEach(items) { n in
+                ForEach(visibleEntries) { entry in
+                    let n = entry.primary
+                    let entryRead = !entry.isUnread
+                    let expanded = expandedThreads.contains(entry.id)
                     let copy = AlertCopy(n)
                     let preview = copy.activities.isEmpty ? copy.message.linkedText : AttributedString(copy.message)
                     let activities = copy.activities.filter { $0.destination != nil }
                     let hasLinks = preview.runs.contains { $0.link != nil }
                     let message = Text(preview).font(Theme.font(.caption)).foregroundColor(Theme.muted).lineLimit(copy.activities.isEmpty ? 3 : nil)
+                    let footerRow = HStack(spacing: 8) {
+                        Text(fmt(n.timecreated)).font(Theme.font(.caption2)).foregroundColor(Theme.muted)
+                        if entry.updateCount > 1 {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    if expanded { expandedThreads.remove(entry.id) }
+                                    else { expandedThreads.insert(entry.id) }
+                                }
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Text("\(entry.updateCount) updates")
+                                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                                        .font(.system(size: 8, weight: .bold))
+                                }
+                                .font(Theme.font(.caption2).weight(.semibold))
+                                .foregroundColor(Theme.accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Theme.accent.opacity(0.16))
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer(minLength: 0)
+                    }
                     let card = VStack(alignment: .leading, spacing: 4) {
                         Text(copy.title)
-                            .foregroundColor(Theme.txt).fontWeight(isRead(n) ? .regular : .semibold)
+                            .foregroundColor(Theme.txt).fontWeight(entryRead ? .regular : .semibold)
                         if !hasLinks, !preview.characters.isEmpty { message }
-                        Text(fmt(n.timecreated)).font(Theme.font(.caption2)).foregroundColor(Theme.muted)
+                        footerRow
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -896,7 +1073,7 @@ struct AlertsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         if !activities.isEmpty {
                             Button {
-                                Task { await markRead(n) }
+                                Task { await markRead(entry) }
                                 if activities.count == 1, let destination = activities.first?.destination {
                                     openActivity(destination)
                                 } else {
@@ -911,41 +1088,89 @@ struct AlertsView: View {
                             // Announcements / forum posts open inside the app, not the website
                             NavigationLink { PostsView(discussionId: d, title: copy.title) } label: { card }
                                 .buttonStyle(.plain)
-                                .simultaneousGesture(TapGesture().onEnded { Task { await markRead(n) } })
+                                .simultaneousGesture(TapGesture().onEnded { Task { await markRead(entry) } })
                         } else if let attemptId = n.quizAttemptId {
                             NavigationLink { QuizReviewView(attemptId: attemptId, quiz: nil, title: copy.title) } label: { card }
                                 .buttonStyle(.plain)
-                                .simultaneousGesture(TapGesture().onEnded { Task { await markRead(n) } })
+                                .simultaneousGesture(TapGesture().onEnded { Task { await markRead(entry) } })
                         } else if let cm = n.cmid {
                             // Announcements, assignments, pages...: opened with the app's own screens
                             NavigationLink { ModuleLoaderView(cmid: cm, url: n.contexturl.flatMap { URL(string: $0) },
                                                               title: n.subject ?? "Alert") } label: { card }
                                 .buttonStyle(.plain)
-                                .simultaneousGesture(TapGesture().onEnded { Task { await markRead(n) } })
+                                .simultaneousGesture(TapGesture().onEnded { Task { await markRead(entry) } })
                         } else if let s = n.contexturl, let u = URL(string: s) {
                             NavigationLink { WebActivityView(url: u, title: n.subject ?? "Alert") } label: { card }
                                 .buttonStyle(.plain)
-                                .simultaneousGesture(TapGesture().onEnded { Task { await markRead(n) } })
+                                .simultaneousGesture(TapGesture().onEnded { Task { await markRead(entry) } })
                         } else {
-                            card.onTapGesture { Task { await markRead(n) } }
+                            card.onTapGesture { Task { await markRead(entry) } }
                         }
                         if hasLinks { message }
+                        if expanded, entry.updateCount > 1 {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Rectangle().fill(Theme.line).frame(height: 1)
+                                ForEach(entry.updates.dropFirst()) { u in
+                                    let uc = AlertCopy(u)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        if !uc.message.isEmpty {
+                                            Text(uc.message.plainText)
+                                                .font(Theme.font(.caption2))
+                                                .foregroundColor(Theme.muted)
+                                                .lineLimit(2)
+                                        }
+                                        Text(fmt(u.timecreated))
+                                            .font(Theme.font(.caption2))
+                                            .foregroundColor(Theme.muted.opacity(0.8))
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                            .padding(.top, 4)
+                            .padding(.horizontal, activities.isEmpty ? 0 : 14)
+                            .padding(.bottom, activities.isEmpty ? 0 : 12)
+                        }
                     }
                     .padding(activities.isEmpty ? 14 : 0)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(isRead(n) ? Theme.bg : Theme.surface2)
+                    .background(entryRead ? Theme.bg : Theme.surface2)
                     .glowCard()
+                    .contextMenu {
+                        if manualMarkRead && entry.isUnread {
+                            Button {
+                                Task { await markRead(entry) }
+                            } label: {
+                                Label("Mark as read", systemImage: "checkmark.circle")
+                            }
+                        }
+                        Button(role: .destructive) {
+                            mutedStore.mute(n)
+                            syncBadgeCount()
+                        } label: {
+                            Label(
+                                n.effectiveDiscussionId != nil ? "Mute this thread" : "Mute similar alerts",
+                                systemImage: "bell.slash"
+                            )
+                        }
+                    }
                 }
                 if loading { ProgressView().tint(Theme.accent) }
-                else if items.isEmpty && error == nil { Text("You have no alerts").foregroundColor(Theme.muted) }
+                else if visibleEntries.isEmpty && error == nil {
+                    Text(
+                        items.isEmpty
+                            ? "You have no alerts"
+                            : (onlyUnread && manualMarkRead ? "No unread alerts" : "No matching alerts")
+                    )
+                    .foregroundColor(Theme.muted)
+                }
             }
             .padding(16)
-            .padding(.bottom, unread > 0 ? 56 : 0)   // room so the floating button never covers the last card
+            .padding(.bottom, (manualMarkRead && unread > 0) ? 56 : 0)   // room so the floating button never covers the last card
         }
         .background(Theme.bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .bottom) {
-            if unread > 0 {
+            if manualMarkRead && unread > 0 {
                 Button { Task { await markAllRead() } } label: {
                     Label("Mark all read", systemImage: "checkmark.circle.fill")
                         .fontWeight(.semibold)
@@ -967,14 +1192,35 @@ struct AlertsView: View {
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: unread > 0)
+        .animation(.easeInOut(duration: 0.2), value: manualMarkRead && unread > 0)
         .refreshable { await load() }
         .task {
             await OfflineCache.paintFromCache { await load() }
             await load()
         }
+        .onChange(of: active) { isActive in
+            if isActive { Task { await load() } }
+        }
+        .onChange(of: manualMarkRead) { isManual in
+            if !isManual {
+                onlyUnread = false
+                if active { Task { await autoMarkIfNeeded() } }
+            }
+        }
+        .onChange(of: groupDuplicates) { _ in
+            syncBadgeCount()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .offlineBackOnline)) { _ in Task { await load() } }
         .onFreshData { await load() }
+    }
+
+    private func syncBadgeCount() {
+        badge.count = AlertGrouper.unreadCount(
+            in: items,
+            readIds: readIds,
+            mutedKeys: mutedStore.mutedKeySet,
+            groupDuplicates: groupDuplicates
+        )
     }
 
     private func load() async {
@@ -983,19 +1229,36 @@ struct AlertsView: View {
             let r: NotifResp = try await MoodleAPI.shared.call(
                 "message_popup_get_popup_notifications", ["useridto": uid])
             items = r.notifications
-            await badge.refresh(uid: uid)
+            if active && !manualMarkRead && !OfflineCache.cacheOnly {
+                await autoMarkIfNeeded()
+            } else {
+                syncBadgeCount()
+            }
         } catch {
             if !(error is CancellationError) { self.error = error.localizedDescription }
         }
         loading = false
     }
 
-    // Opening a notification marks it read (on the server too), so the tab badge goes down
-    private func markRead(_ n: Notif) async {
-        guard !isRead(n) else { return }
-        readIds.insert(n.id)
-        badge.count = max(badge.count - 1, 0)
-        _ = try? await MoodleAPI.shared.raw("core_message_mark_notification_read", ["notificationid": n.id])
+    private func autoMarkIfNeeded() async {
+        if items.contains(where: { !isRead($0) }) || badge.count > 0 {
+            await markAllRead()
+        }
+    }
+
+    // Opening a notification marks it (and any collapsed duplicates / stacked thread updates) read on the server
+    private func markRead(_ entry: AlertEntry) async {
+        let unreadIds = entry.allIds.filter { id in
+            if readIds.contains(id) { return false }
+            if let notif = items.first(where: { $0.id == id }), notif.read == true { return false }
+            return true
+        }
+        guard !unreadIds.isEmpty else { return }
+        for id in unreadIds { readIds.insert(id) }
+        syncBadgeCount()
+        for id in unreadIds {
+            _ = try? await MoodleAPI.shared.raw("core_message_mark_notification_read", ["notificationid": id])
+        }
     }
 
     private func markAllRead() async {
