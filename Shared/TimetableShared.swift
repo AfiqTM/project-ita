@@ -124,11 +124,13 @@ enum TimetableText {
 }
 
 extension TimetableClass {
-    /// 0...1 while this class is running (today only), otherwise nil. The water in its box rises with it.
+    /// 0...1 while this class is running today, 1.0 once it has ended today, otherwise nil.
+    /// The water in its box fills from top to bottom.
     func progress(at date: Date) -> Double? {
         guard day == TimetableText.weekday(date), endMin > startMin else { return nil }
         let m = TimetableText.exactMinutes(date)
-        guard m >= Double(startMin), m < Double(endMin) else { return nil }
+        guard m >= Double(startMin) else { return nil }
+        if m >= Double(endMin) { return 1.0 }
         return (m - Double(startMin)) / Double(endMin - startMin)
     }
 }
@@ -217,7 +219,7 @@ enum TimetableWidgetSettingsStore {
 
 // MARK: - Water
 
-/// The water in a box: `level` 0...1 is how full it is (from the bottom); the surface is a gentle wave.
+/// The water in a box: `level` 0...1 is how full it is (from the top); the surface is a gentle wave.
 struct WaterShape: Shape {
     var level: Double
     var phase: Double
@@ -226,7 +228,7 @@ struct WaterShape: Shape {
 
     func path(in r: CGRect) -> Path {
         let lv = min(max(level, 0), 1)
-        let y0 = r.maxY - r.height * CGFloat(lv)
+        let y0 = r.minY + r.height * CGFloat(lv)
         let a = amp * CGFloat(min(1, min(lv, 1 - lv) * 10))   // flat when empty or full
         let steps = max(16, Int(r.width / 3))
         func yAt(_ i: Int) -> CGFloat {
@@ -239,9 +241,9 @@ struct WaterShape: Shape {
             p.move(to: CGPoint(x: xAt(0), y: yAt(0)))
             for i in 1...steps { p.addLine(to: CGPoint(x: xAt(i), y: yAt(i))) }
         } else {
-            p.move(to: CGPoint(x: r.minX, y: r.maxY))
+            p.move(to: CGPoint(x: r.minX, y: r.minY))
             for i in 0...steps { p.addLine(to: CGPoint(x: xAt(i), y: yAt(i))) }
-            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
             p.closeSubpath()
         }
         return p
@@ -256,7 +258,7 @@ struct WaterFill: View {
     private let tan = Color(red: 0xD2 / 255, green: 0xB4 / 255, blue: 0x8C / 255)
 
     var body: some View {
-        if animated {
+        if animated && level > 0.005 && level < 0.995 {
             TimelineView(.animation) { ctx in
                 layer(ctx.date.timeIntervalSinceReferenceDate * 1.4)
             }
@@ -269,7 +271,7 @@ struct WaterFill: View {
         let amp = 1.7 * scale
         return ZStack {
             WaterShape(level: level, phase: phase, amp: amp)
-                .fill(LinearGradient(colors: [tan.opacity(0.26), tan.opacity(0.08)], startPoint: .top, endPoint: .bottom))
+                .fill(LinearGradient(colors: [tan.opacity(0.08), tan.opacity(0.26)], startPoint: .top, endPoint: .bottom))
             if level > 0.005 && level < 0.995 {
                 WaterShape(level: level, phase: phase, amp: amp, line: true)
                     .stroke(tan.opacity(0.85), style: StrokeStyle(lineWidth: 1.3 * scale, lineCap: .round, lineJoin: .round))
