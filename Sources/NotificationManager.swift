@@ -261,24 +261,70 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     private func checkAlerts(_ uid: Int) async {
         guard let r = await popupFeed(uid: uid, maxAge: 0) else { return }
         let last = defaults.object(forKey: "notif.lastId") as? Int
-        defer { defaults.set(max(r.notifications.map(\.id).max() ?? 0, last ?? 0), forKey: "notif.lastId") }
-        guard let last else { return }   // very first run: remember what exists, don't notify for old items
-
-        let fresh = r.notifications.filter { $0.id > last && $0.read != true }.sorted { $0.id < $1.id }
         let now = Date().timeIntervalSince1970
         let seenKeyStorage = "notif.seenAlertKeys"
+        let groupWindow: Double = 86_400
         var seenKeys = ((defaults.dictionary(forKey: seenKeyStorage) as? [String: Double]) ?? [:])
             .filter { now - $0.value < 172_800 }
+
+        func alertGroupKeys(for n: Notif) -> [String] {
+            var keys = [n.cloneKey]
+            if let discId = n.effectiveDiscussionId {
+                keys.append("disc:\(discId)")
+            }
+            return keys
+        }
+
+        // Seed recent existing alerts so duplicates/thread updates matching already-seen items don't fire a push.
+        if let last {
+            for n in r.notifications where n.id <= last {
+                let ts = Double(n.timecreated ?? 0)
+                guard ts > 0, now - ts < groupWindow else { continue }
+                for key in alertGroupKeys(for: n) {
+                    if let prev = seenKeys[key] {
+                        seenKeys[key] = max(prev, ts)
+                    } else {
+                        seenKeys[key] = ts
+                    }
+                }
+            }
+        } else {
+            // Very first run: remember what exists, don't notify for old items.
+            for n in r.notifications {
+                let ts = Double(n.timecreated ?? 0)
+                guard ts > 0, now - ts < groupWindow else { continue }
+                for key in alertGroupKeys(for: n) {
+                    seenKeys[key] = max(seenKeys[key] ?? 0, ts)
+                }
+            }
+            defaults.set(seenKeys, forKey: seenKeyStorage)
+            defaults.set(r.notifications.map(\.id).max() ?? 0, forKey: "notif.lastId")
+            return
+        }
+
+        defer {
+            defaults.set(seenKeys, forKey: seenKeyStorage)
+            defaults.set(max(r.notifications.map(\.id).max() ?? 0, last), forKey: "notif.lastId")
+        }
+
+        let fresh = r.notifications.filter { $0.id > last && $0.read != true }.sorted { $0.id < $1.id }
         let group = AlertPreferences.groupDuplicates
         let muted = MutedAlertsStore.shared.mutedKeySet
         var postedCount = 0
 
         for n in fresh {
             if muted.contains(n.muteKey) { continue }
-            let key = n.cloneKey
             if group {
-                if let seenAt = seenKeys[key], now - seenAt < 86_400 { continue }
-                seenKeys[key] = now
+                let keys = alertGroupKeys(for: n)
+                let alreadyNotified = keys.contains { key in
+                    guard let seenAt = seenKeys[key] else { return false }
+                    return now - seenAt < groupWindow
+                }
+                let itemTs = Double(n.timecreated ?? Int(now))
+                for key in keys {
+                    seenKeys[key] = max(seenKeys[key] ?? 0, itemTs)
+                }
+                if alreadyNotified { continue }
             }
             if postedCount >= 5 { continue }
             postedCount += 1
@@ -288,7 +334,7 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
                 let activities = copy.activities
                 let destination = activities.count == 1 ? activities.first?.destination : nil
                 await post(id: "alert.\(n.id)", title: copy.title, body: copy.message.plainText,
-                           activityURL: destination?.url)
+                           activityURL: destination?.url, threadId: n.muteKey)
                 continue
             }
             // Moodle often sends the same sentence as both "subject" and "smallmessage":
@@ -306,9 +352,8 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
                 else if b.contains(a) { body = detail }   // detail already includes the subject
                 else { body += "\n" + detail }
             }
-            await post(id: "alert.\(n.id)", title: "New alert", body: body)
+            await post(id: "alert.\(n.id)", title: "New alert", body: body, threadId: n.muteKey)
         }
-        defaults.set(seenKeys, forKey: seenKeyStorage)
     }
 
     private func checkMessages(_ uid: Int) async {
@@ -332,11 +377,12 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
     /// A plain notification shown right away (used when offline changes have been sent)
     func notify(id: String, title: String, body: String) async { await post(id: id, title: title, body: body) }
 
-    private func post(id: String, title: String, body: String, activityURL: URL? = nil) async {
+    private func post(id: String, title: String, body: String, activityURL: URL? = nil, threadId: String? = nil) async {
         let c = UNMutableNotificationContent()
         c.title = title
         c.body = String(body.prefix(160))
         if let activityURL { c.userInfo[AlertActivityDestination.notificationKey] = activityURL.absoluteString }
+        if let threadId { c.threadIdentifier = threadId }
         c.sound = .default
         try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
     }
