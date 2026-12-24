@@ -558,8 +558,10 @@ final class IMaluumClient {
         let resolvedPageURL = httpResp.url ?? pageURL
 
         // Extract #schedule-app data-token and data-endpoint
-        let token = Self.extractAttr("data-token", in: html) ?? ""
-        let rawEndpoint = Self.extractAttr("data-endpoint", in: html)
+        let appTag = Self.firstMatch(#"<[^>]*\bid\s*=\s*["']schedule-app["'][^>]*>"#, in: html, group: 0) ?? html
+        let token = Self.extractAttr("data-token", in: appTag) ?? Self.extractAttr("data-token", in: html) ?? ""
+        let rawEndpoint = (Self.extractAttr("data-endpoint", in: appTag) ?? Self.extractAttr("data-endpoint", in: html))?
+            .replacingOccurrences(of: "&amp;", with: "&")
         let endpointURL: URL
         if let rawEndpoint, !rawEndpoint.isEmpty, let u = URL(string: rawEndpoint, relativeTo: resolvedPageURL)?.absoluteURL {
             endpointURL = u
@@ -573,6 +575,9 @@ final class IMaluumClient {
             "Referer": resolvedPageURL.absoluteString
         ]
         if !token.isEmpty { headers["X-Page-Token"] = token }
+        if let csrf = Self.extractMetaContent("csrf-token", in: html), !csrf.isEmpty {
+            headers["X-CSRF-TOKEN"] = csrf
+        }
 
         let (jsonData, _) = try await authedGet(endpointURL, headers: headers)
         let snap = try Self.parseScheduleJSON(jsonData, fallbackTerm: term)
@@ -682,6 +687,12 @@ final class IMaluumClient {
             IMaluumStore.shared.bannerMessage = "Offline · showing last saved iMa'luum info"
         } else if case IMaluumError.badCredentials = error {
             IMaluumStore.shared.bannerMessage = "Unable to sign in (wrong password) · showing last saved info"
+        } else if case IMaluumError.parseFailed(let msg) = error {
+            IMaluumStore.shared.bannerMessage = "\(msg) · showing last saved info"
+        } else if case IMaluumError.notPDF = error {
+            IMaluumStore.shared.bannerMessage = "Statement PDF unavailable · showing last saved info"
+        } else if case IMaluumError.loginFailed(let msg) = error {
+            IMaluumStore.shared.bannerMessage = "\(msg) · showing last saved info"
         } else {
             IMaluumStore.shared.bannerMessage = "Unable to sign in to iMa'luum · showing last saved info"
         }
@@ -719,9 +730,15 @@ final class IMaluumClient {
     }
 
     static func parseScheduleJSON(_ data: Data, fallbackTerm: IMaluumTerm?) throws -> IMaluumScheduleSnapshot {
-        let env = try JSONDecoder().decode(RawScheduleEnvelope.self, from: data)
-        guard let d = env.data else {
-            throw IMaluumError.parseFailed("No timetable data returned by iMa'luum.")
+        let dec = JSONDecoder()
+        let d: RawScheduleData
+        if let env = try? dec.decode(RawScheduleEnvelope.self, from: data), let inner = env.data {
+            d = inner
+        } else if let direct = try? dec.decode(RawScheduleData.self, from: data), direct.subjects != nil {
+            d = direct
+        } else {
+            let preview = String(decoding: data.prefix(120), as: UTF8.self).replacingOccurrences(of: "\n", with: " ")
+            throw IMaluumError.parseFailed("Unexpected timetable response: \(preview)")
         }
         let ses = d.ses?.value ?? fallbackTerm?.ses ?? ""
         let sem = d.sem?.value ?? fallbackTerm?.sem ?? ""
@@ -805,9 +822,24 @@ final class IMaluumClient {
         return h * 60 + m
     }
 
+    /// Strips `<thead>...</thead>` so rows work whether or not the server emits explicit `<tbody>...</tbody>` tags.
+    private static func dataTableRows(in html: String) -> [[String]] {
+        let tables = allMatches(#"<table\b[^>]*>(.*?)</table>"#, in: html)
+        var out: [[String]] = []
+        for t in tables {
+            var body = t[1]
+            if let tb = firstMatch(#"<tbody\b[^>]*>(.*?)</tbody>"#, in: body, group: 1) {
+                body = tb
+            } else {
+                body = body.replacingOccurrences(of: #"(?s)<thead\b[^>]*>.*?</thead>"#, with: "", options: [.regularExpression, .caseInsensitive])
+            }
+            out.append(contentsOf: allMatches(#"<tr\b([^>]*)>(.*?)</tr>"#, in: body))
+        }
+        return out
+    }
+
     static func parseCAMHTML(_ html: String) -> [IMaluumCAMCourse] {
-        guard let tbody = firstMatch(#"<tbody\b[^>]*>(.*?)</tbody>"#, in: html, group: 1) else { return [] }
-        let rows = allMatches(#"<tr\b([^>]*)>(.*?)</tr>"#, in: tbody)
+        let rows = dataTableRows(in: html)
         var courses: [IMaluumCAMCourse] = []
 
         for row in rows {
@@ -840,11 +872,10 @@ final class IMaluumClient {
     }
 
     static func parseFinalExamHTML(_ html: String) -> [IMaluumExamItem] {
-        guard let tbody = firstMatch(#"<tbody\b[^>]*>(.*?)</tbody>"#, in: html, group: 1) else { return [] }
-        let rows = allMatches(#"<tr\b[^>]*>(.*?)</tr>"#, in: tbody)
+        let rows = dataTableRows(in: html)
         var out: [IMaluumExamItem] = []
         for row in rows {
-            let cells = extractTDs(row[1])
+            let cells = extractTDs(row[2])
             guard cells.count >= 7, !cells[0].isEmpty else { continue }
             out.append(IMaluumExamItem(
                 code: cells[0], name: cells[1], section: cells[2],
@@ -934,20 +965,16 @@ final class IMaluumClient {
     }
 
     static func parseMahallahHTML(_ html: String) -> [IMaluumMahallahRecord] {
-        // Find the tbody inside the Mahallah Information table (the 8-column table)
-        let tbodies = allMatches(#"<tbody\b[^>]*>(.*?)</tbody>"#, in: html)
+        let rows = dataTableRows(in: html)
         var out: [IMaluumMahallahRecord] = []
-        for tb in tbodies {
-            let rows = allMatches(#"<tr\b[^>]*>(.*?)</tr>"#, in: tb[1])
-            for row in rows {
-                let cells = extractTDs(row[1])
-                guard cells.count >= 8, !cells[0].isEmpty else { continue }
-                out.append(IMaluumMahallahRecord(
-                    mahallah: cells[0], block: cells[1], status: cells[2],
-                    checkinDate: cells[3], checkoutDate: cells[4],
-                    room: cells[5], compartment: cells[6], semYear: cells[7]
-                ))
-            }
+        for row in rows {
+            let cells = extractTDs(row[2])
+            guard cells.count >= 8, !cells[0].isEmpty else { continue }
+            out.append(IMaluumMahallahRecord(
+                mahallah: cells[0], block: cells[1], status: cells[2],
+                checkinDate: cells[3], checkoutDate: cells[4],
+                room: cells[5], compartment: cells[6], semYear: cells[7]
+            ))
         }
         return out
     }
@@ -956,6 +983,11 @@ final class IMaluumClient {
 
     private static func extractAttr(_ name: String, in html: String) -> String? {
         firstMatch(#"\b\#(name)\s*=\s*["']([^"']*)["']"#, in: html, group: 1)
+    }
+
+    private static func extractMetaContent(_ name: String, in html: String) -> String? {
+        guard let tag = firstMatch(#"<meta\b[^>]*\bname\s*=\s*["']\#(name)["'][^>]*>"#, in: html, group: 0) else { return nil }
+        return extractAttr("content", in: tag)
     }
 
     private static func extractTDs(_ rowHTML: String) -> [String] {
