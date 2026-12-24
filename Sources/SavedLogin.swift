@@ -335,21 +335,28 @@ struct SavedLoginView: View {
         .background(Theme.bg.ignoresSafeArea())
         .appHeader("Saved login")
         .notebookBack()
-        .onAppear { if user.isEmpty { user = SavedLoginStore.load()?.user ?? "" }; log = LoginLog.load() }
+        .onAppear {
+            saved = SavedLogin.shared.hasSaved
+            auto = SavedLogin.shared.enabled
+            if user.isEmpty { user = SavedLoginStore.load()?.user ?? "" }
+            log = LoginLog.load()
+        }
     }
 
     private var canSave: Bool {
         let u = user.trimmingCharacters(in: .whitespaces)
         if u.isEmpty { return false }
         if !pass.isEmpty { return true }
+        if saved && !code.trimmingCharacters(in: .whitespaces).isEmpty { return true }
         return false   // a password is needed to save (it is not shown again once saved)
     }
 
     private func save() async {
         busy = true; message = nil; failed = false
         let u = user.trimmingCharacters(in: .whitespaces)
+        let p = pass.isEmpty ? (SavedLoginStore.load()?.pass ?? "") : pass
         do {
-            try await SavedLogin.shared.verifyAndSave(user: u, pass: pass, code: code)
+            try await SavedLogin.shared.verifyAndSave(user: u, pass: p, code: code)
             saved = true; pass = ""; code = ""
             message = "Saved. The app will sign in for you when it's signed out."
         } catch {

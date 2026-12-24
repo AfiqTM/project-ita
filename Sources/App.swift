@@ -92,6 +92,7 @@ final class AppState: ObservableObject {
         OfflineQueue.shared.clear()
         OfflineMonitor.shared.usingCache = false
         ActivityCache.shared.clear()
+        IMaluumClient.shared.clearSession()
         MutedAlertsStore.shared.unmuteAll()
         UserDefaults.standard.removeObject(forKey: "notif.seenAlertKeys")
         WKWebsiteDataStore.default().removeData(

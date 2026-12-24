@@ -81,132 +81,129 @@ final class DailyToolStore: ObservableObject {
 private struct ToolSlot: Identifiable { let id: Int }
 
 struct DailyToolsRow: View {
-    @ObservedObject private var store = DailyToolStore.shared
-    @State private var picking: ToolSlot?
+    @ObservedObject private var imaluum = IMaluumStore.shared
+
+    /// Width of one tile so 3 fit cleanly in one row with the 4th slightly peeking in
+    private var tileWidth: CGFloat {
+        let screenW = UIScreen.main.bounds.width
+        let available = max(260, screenW - 32)   // matches 16 pt horizontal page padding
+        // 3 tiles + 2 gaps (10 pt each) + ~20 pt peek of the 4th tile
+        return floor((available - 20 - 20) / 3)
+    }
 
     var body: some View {
-        HStack(spacing: 10) {
-            ForEach(0..<DailyToolStore.slotCount, id: \.self) { i in
-                if let tool = store.slots[i] {
-                    Button { ToolPresenter.shared.open(tool) } label: { DailyToolTile(tool: tool) }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button { picking = ToolSlot(id: i) } label: { Label("Change", systemImage: "arrow.triangle.2.circlepath") }
-                            Button(role: .destructive) { withAnimation(.snappy) { store.set(nil, at: i) } } label: {
-                                Label("Remove", systemImage: "minus.circle")
-                            }
-                        }
-                } else {
-                    Button { picking = ToolSlot(id: i) } label: { emptyTile }
-                        .buttonStyle(.plain)
+        if !imaluum.isLinked {
+            Button { ToolPresenter.shared.openIMaluumLink() } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "link")
+                        .font(Theme.font(.subheadline).weight(.semibold))
+                        .foregroundColor(Theme.accent)
+                        .frame(width: 34, height: 34)
+                        .background(Theme.accent.opacity(0.16))
+                        .clipShape(Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Link your iMa'luum account to access widgets")
+                            .font(Theme.font(.subheadline).weight(.semibold))
+                            .foregroundColor(Theme.txt)
+                            .multilineTextAlignment(.leading)
+                        Text("Timetable, CAMs, Final Exam, Result, MyMahallah & Finance")
+                            .font(Theme.font(.caption))
+                            .foregroundColor(Theme.muted)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(Theme.font(.caption).weight(.semibold))
+                        .foregroundColor(Theme.muted)
                 }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glowCard(radius: 14)
+                .contentShape(Rectangle())
             }
-        }
-        .sheet(item: $picking) { slot in DailyToolPicker(slot: slot.id) }
-    }
-
-    private var emptyTile: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "plus").font(Theme.font(.title3).weight(.semibold)).foregroundColor(Theme.accent)
-            Text("Add").font(Theme.font(.caption).weight(.semibold)).foregroundColor(Theme.muted)
-        }
-        .frame(maxWidth: .infinity).frame(height: 92)
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(Theme.line, style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
-        .contentShape(Rectangle())
-    }
-}
-
-private struct DailyToolTile: View {
-    let tool: DailyTool
-    @EnvironmentObject var todos: TodoStore
-    @EnvironmentObject var driveAuth: DriveAuth
-    @ObservedObject private var autoAtt = AutoAttendance.shared
-    @ObservedObject private var plan = StudyPlanStore.shared
-    @ObservedObject private var timetable = TimetableManager.shared
-
-    private var value: String {
-        switch tool {
-        case .todo:
-            let n = todos.pending.count
-            return n == 0 ? "All done" : "\(n) to do"
-        case .calculator: return "Marks needed"
-        case .drive: return driveAuth.isSignedIn ? "Connected" : "Connect"
-        case .attendance: return autoAtt.state.master ? "On · \(autoAtt.enabledCount)" : "Off"
-        case .timetable: return timetable.data == nil ? "Add PDF" : "\(timetable.data?.codes.count ?? 0) subjects"
-        case .studyPlan: return plan.plan == nil ? "Add plan" : "\(Int((plan.percent * 100).rounded()))% done"
-        case .resources: return "Calendars"
-        }
-    }
-    private var badge: Int { tool == .todo ? todos.pending.count : 0 }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top) {
-                DailyToolIcon(tool: tool, size: 18)
-                    .font(Theme.font(.subheadline).weight(.semibold)).foregroundColor(Theme.accent)
-                    .frame(width: 32, height: 32).background(Theme.accent.opacity(0.16)).clipShape(Circle())
-                Spacer(minLength: 0)
-                if badge > 0 {
-                    Text("\(badge)").font(Theme.font(.caption2).weight(.bold)).foregroundColor(Theme.onAccent)
-                        .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.accent).clipShape(Capsule())
-                }
-            }
-            Spacer(minLength: 0)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(tool.title).font(Theme.font(.footnote).weight(.semibold)).foregroundColor(Theme.txt)
-                    .lineLimit(1).minimumScaleFactor(0.8)
-                Text(value).font(Theme.font(.caption2)).foregroundColor(Theme.muted).lineLimit(1)
-            }
-        }
-        .padding(11)
-        .frame(maxWidth: .infinity, alignment: .leading).frame(height: 92)
-        .glowCard(radius: 14)
-        .contentShape(Rectangle())
-    }
-}
-
-private struct DailyToolPicker: View {
-    let slot: Int
-    @ObservedObject private var store = DailyToolStore.shared
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(DailyTool.allCases) { t in
-                        Button {
-                            store.set(t, at: slot)
-                            dismiss()
-                        } label: {
-                            HStack(spacing: 14) {
-                                DailyToolIcon(tool: t, size: 22).font(Theme.font(.body)).foregroundColor(Theme.accent).frame(width: 26)
-                                Text(t.fullTitle).foregroundColor(Theme.txt)
-                                Spacer()
-                                if store.slots[slot] == t {
-                                    Image(systemName: "checkmark").foregroundColor(Theme.accent)
-                                } else if store.slots.contains(where: { $0 == t }) {
-                                    Text("In use").font(Theme.font(.caption)).foregroundColor(Theme.muted)
-                                }
-                            }
-                            .padding(14).contentShape(Rectangle())
-                            .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+            .buttonStyle(.plain)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(IMaluumTool.allCases) { tool in
+                        Button { ToolPresenter.shared.open(tool) } label: {
+                            IMaluumToolTile(tool: tool, width: tileWidth)
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .glowCard().padding(16)
-                Text("Pick a tool to keep one tap away. Touch and hold a tile to change or remove it.")
-                    .font(Theme.font(.footnote)).foregroundColor(Theme.muted).padding(.horizontal, 24)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 4)
             }
-            .background(Theme.bg.ignoresSafeArea())
-            .appHeader("Add a shortcut")
-            .topNavFade()
-            .toolbar { ToolbarItem(placement: .navigationBarLeading) { Button("Close") { dismiss() }.foregroundColor(Theme.muted) } }
+            .padding(.horizontal, -16)
+            .padding(.vertical, -4)
         }
-        .preferredColorScheme(ThemeStore.shared.theme.scheme)
-        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct IMaluumToolTile: View {
+    let tool: IMaluumTool
+    let width: CGFloat
+    @ObservedObject private var imaluum = IMaluumStore.shared
+    @ObservedObject private var timetable = TimetableManager.shared
+
+    private var subtitle: String {
+        switch tool {
+        case .timetable:
+            if let t = imaluum.defaultSchedule?.timetable ?? timetable.data {
+                return "\(t.codes.count) subject\(t.codes.count == 1 ? "" : "s")"
+            }
+            return "Schedule"
+        case .cams:
+            if let c = imaluum.cams?.courses, !c.isEmpty {
+                return "\(c.count) course\(c.count == 1 ? "" : "s")"
+            }
+            return "Carry marks"
+        case .finalExam:
+            if let e = imaluum.exams?.exams, !e.isEmpty {
+                return "\(e.count) paper\(e.count == 1 ? "" : "s")"
+            }
+            return "Schedule"
+        case .result:
+            if let gpa = imaluum.defaultResult?.summary?.gpa, !gpa.isEmpty {
+                return "GPA \(gpa)"
+            }
+            return "Grades"
+        case .mahallah:
+            if let m = imaluum.mahallah?.records.first {
+                return m.room.isEmpty ? m.mahallah : "Room \(m.room)"
+            }
+            return "Hostel"
+        case .finance:
+            return imaluum.hasFinancePDF ? "Statement PDF" : "Statement"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image(systemName: tool.icon)
+                .font(Theme.font(.subheadline).weight(.semibold))
+                .foregroundColor(Theme.accent)
+                .frame(width: 32, height: 32)
+                .background(Theme.accent.opacity(0.16))
+                .clipShape(Circle())
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(tool.title)
+                    .font(Theme.font(.footnote).weight(.semibold))
+                    .foregroundColor(Theme.txt)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text(subtitle)
+                    .font(Theme.font(.caption2))
+                    .foregroundColor(Theme.muted)
+                    .lineLimit(1)
+            }
+        }
+        .padding(11)
+        .frame(width: width, height: 92, alignment: .leading)
+        .glowCard(radius: 14)
+        .contentShape(Rectangle())
     }
 }
 

@@ -7,14 +7,45 @@ import SwiftUI
 // the screen). It is not pushed onto the Noticeboard's navigation stack, so leaving it never depends on the pager
 // underneath, and the Noticeboard is exactly as it was when the layer is gone.
 
+enum ToolOverlayTarget: Equatable {
+    case tool(DailyTool)
+    case imaluum(IMaluumTool)
+    case imaluumLink
+}
+
 final class ToolPresenter: ObservableObject {
     static let shared = ToolPresenter()
-    @Published var tool: DailyTool?
+    @Published var target: ToolOverlayTarget?
     /// The layer's own navigation stack: when a screen inside the tool is open, the swipe belongs to that stack's back gesture
     weak var nav: UINavigationController?
 
-    func open(_ t: DailyTool) { withAnimation(.easeOut(duration: 0.28)) { tool = t } }
-    func close() { withAnimation(.easeOut(duration: 0.25)) { tool = nil } }
+    func open(_ t: DailyTool) { withAnimation(.easeOut(duration: 0.28)) { target = .tool(t) } }
+    func open(_ t: IMaluumTool) { withAnimation(.easeOut(duration: 0.28)) { target = .imaluum(t) } }
+    func openIMaluumLink() { withAnimation(.easeOut(duration: 0.28)) { target = .imaluumLink } }
+    func close() { withAnimation(.easeOut(duration: 0.25)) { target = nil } }
+}
+
+extension IMaluumTool {
+    @ViewBuilder var screen: some View {
+        switch self {
+        case .timetable: TimetableView()
+        case .cams: IMaluumCAMView()
+        case .finalExam: IMaluumFinalExamView()
+        case .result: IMaluumResultView()
+        case .mahallah: IMaluumMahallahView()
+        case .finance: IMaluumFinanceView()
+        }
+    }
+}
+
+extension ToolOverlayTarget {
+    @ViewBuilder var screen: some View {
+        switch self {
+        case .tool(let t): t.screen
+        case .imaluum(let m): m.screen
+        case .imaluumLink: IMaluumLinkView()
+        }
+    }
 }
 
 extension DailyTool {
@@ -50,9 +81,9 @@ struct ToolsOverlay: View {
 
     var body: some View {
         GeometryReader { geo in
-            if let tool = presenter.tool {
+            if let target = presenter.target {
                 NavigationStack {
-                    tool.screen
+                    target.screen
                         .background(NavGrab())
                         .toolbar {
                             if ThemeStore.shared.theme.isNotebook {
@@ -74,7 +105,7 @@ struct ToolsOverlay: View {
                 .simultaneousGesture(swipeBack(width: geo.size.width))
             }
         }
-        .allowsHitTesting(presenter.tool != nil)
+        .allowsHitTesting(presenter.target != nil)
     }
 
     private var nested: Bool { (presenter.nav?.viewControllers.count ?? 1) > 1 }
@@ -99,7 +130,7 @@ struct ToolsOverlay: View {
                     withAnimation(.easeOut(duration: dur)) { dragX = width }
                     DispatchQueue.main.asyncAfter(deadline: .now() + dur) {
                         var t = Transaction(); t.disablesAnimations = true
-                        withTransaction(t) { presenter.tool = nil; dragX = 0 }
+                        withTransaction(t) { presenter.target = nil; dragX = 0 }
                     }
                 } else {
                     withAnimation(.easeOut(duration: 0.15)) { dragX = 0 }

@@ -37,6 +37,9 @@ enum OfflineSettings {
     /// May background downloads use mobile data? (off = they wait for Wi-Fi)
     static let mobileKey = "offline.mobileData"
     static var mobileData: Bool { UserDefaults.standard.object(forKey: mobileKey) as? Bool ?? true }
+    /// Include iMa'luum data (Timetable, CAMs, Final Exam, Result, MyMahallah, Finance PDF) in offline downloads
+    static let imaluumKey = "offline.imaluum"
+    static var imaluum: Bool { UserDefaults.standard.object(forKey: imaluumKey) as? Bool ?? true }
 }
 
 // MARK: connectivity (readable from any thread)
@@ -440,6 +443,12 @@ enum OfflinePrefetch {
                 for id in chunk { g.addTask { await course(id, uid: uid, extras: extras) } }
             }
         }
+        if OfflineSettings.imaluum {
+            let mode = await MainActor.run { IMaluumStore.shared.mode }
+            if mode == .autoLogin {
+                _ = await IMaluumClient.shared.syncAll(quiet: true)
+            }
+        }
         UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastKey)
     }
 
@@ -655,6 +664,7 @@ struct OfflineSupportRow: View {
 struct OfflineSupportScreen: View {
     @AppStorage(OfflineSettings.key) private var on = true
     @AppStorage(OfflineSettings.mobileKey) private var mobile = true
+    @AppStorage(OfflineSettings.imaluumKey) private var imaluumOffline = true
     @AppStorage(OfflinePrefetch.lastKey) private var lastDownload = 0.0
     @EnvironmentObject var app: AppState
     @ObservedObject private var monitor = OfflineMonitor.shared
@@ -716,6 +726,22 @@ struct OfflineSupportScreen: View {
                         }
                         Spacer()
                         Toggle("", isOn: $mobile).labelsHidden().tint(Theme.accent)
+                    }
+                    .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Rectangle().fill(Theme.line).frame(height: 1)
+
+                    HStack(spacing: 14) {
+                        Image(systemName: "link").foregroundColor(Theme.accent).frame(width: 26)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Download iMa'luum data").foregroundColor(Theme.txt).fontWeight(.semibold)
+                            Text(imaluumOffline ? "Saves Timetable, CAMs, Exam, Result, Mahallah & Finance PDF for offline use"
+                                                : "Off · iMa'luum widgets won't download in background")
+                                .font(Theme.font(.caption)).foregroundColor(Theme.muted).lineLimit(2)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $imaluumOffline).labelsHidden().tint(Theme.accent)
                     }
                     .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 14)
                     .frame(maxWidth: .infinity, alignment: .leading)

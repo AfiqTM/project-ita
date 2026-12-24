@@ -1281,6 +1281,7 @@ struct ProfileView: View {
     @ObservedObject private var studyPlan = StudyPlanStore.shared
     @ObservedObject private var autoAtt = AutoAttendance.shared
     @ObservedObject private var timetable = TimetableManager.shared
+    @ObservedObject private var imaluum = IMaluumStore.shared
     /// "AFIQ TAUFIQ BIN MUHAMMAD 2412345" -> "Afiq Taufiq bin Muhammad 2412345" (full name and matric number under My Profile)
     private var shortName: String {
         let words = (app.site?.fullname ?? "").split(whereSeparator: \.isWhitespace).map(String.init)
@@ -1291,6 +1292,14 @@ struct ProfileView: View {
             let l = w.lowercased()
             return particles.contains(l) ? l : l.prefix(1).uppercased() + l.dropFirst()
         }.joined(separator: " ")
+    }
+
+    private var imaluumSubtitle: String {
+        switch imaluum.mode {
+        case .unlinked: return "Sync timetable, CAMs, exam, result & finance"
+        case .oneTime: return "One-time sync · \(imaluum.linkedMatric)"
+        case .autoLogin: return "Auto sign-in · \(imaluum.linkedMatric)"
+        }
     }
 
     private var savedLoginSubtitle: String {
@@ -1350,7 +1359,7 @@ struct ProfileView: View {
                     }
                     NavigationLink { TimetableView() } label: {
                         ProfileRow(icon: "calendar", title: "Class Timetable",
-                                   subtitle: timetable.data.map { "\($0.title) · \($0.codes.count) subjects" } ?? "Upload your registration slip PDF",
+                                   subtitle: timetable.data.map { "\($0.title) · \($0.codes.count) subjects" } ?? "Link iMa'luum account to sync",
                                    showLine: true)
                     }
                     NavigationLink { StudyPlanTrackerView() } label: {
@@ -1370,6 +1379,10 @@ struct ProfileView: View {
                 // 3. App Preferences
                 sectionTitle("App Preferences")
                 VStack(spacing: 0) {
+                    NavigationLink { IMaluumLinkView() } label: {
+                        ProfileRow(icon: "link", title: "Link iMa'luum Account",
+                                   subtitle: imaluumSubtitle, showLine: true)
+                    }
                     NavigationLink(value: OthersRoute.themes) {
                         ProfileRow(icon: "paintpalette", title: "Themes",
                                    subtitle: themes.theme.name, showLine: true)

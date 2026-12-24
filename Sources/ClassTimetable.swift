@@ -174,25 +174,49 @@ final class TimetableManager: ObservableObject {
     }
 }
 
-// MARK: - Screen
+// MARK: - Screen (powered by iMa'luum)
 
 struct TimetableView: View {
     @ObservedObject private var store = TimetableManager.shared
+    @ObservedObject private var imaluum = IMaluumStore.shared
     @ObservedObject private var widgetSettings = TimetableWidgetSettingsModel.shared
-    @EnvironmentObject var app: AppState
-    @AppStorage(DevMode.key) private var devOn = false
-    @State private var importing = false
-    @State private var failed = false
-    @State private var confirmRemove = false
+    @State private var selectedTerm: IMaluumTerm?
+    @State private var viewedSnapshot: IMaluumScheduleSnapshot?
+    @State private var loading = false
+    @State private var banner: String?
     @State private var selected: TimetableClass?
-    @State private var editing: TimetableEditTarget?
 
-    private var dev: Bool { devOn && DevMode.allowed(app.site?.fullname) }
+    private var activeTimetable: TimetableData? {
+        viewedSnapshot?.timetable ?? imaluum.defaultSchedule?.timetable ?? store.data
+    }
+
+    private var terms: [IMaluumTerm] {
+        viewedSnapshot?.allSem ?? imaluum.defaultSchedule?.allSem ?? []
+    }
+
+    private var currentTerm: IMaluumTerm? {
+        viewedSnapshot?.current ?? imaluum.defaultSchedule?.current
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if let t = store.data { content(t) } else { emptyState }
+                IMaluumStatusBanner(message: banner)
+
+                if let t = activeTimetable, !t.classes.isEmpty {
+                    content(t)
+                } else if loading {
+                    VStack(spacing: 10) {
+                        ProgressView().tint(Theme.accent)
+                        Text("Loading timetable from iMa'luum…")
+                            .font(Theme.font(.footnote))
+                            .foregroundColor(Theme.muted)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 48)
+                } else {
+                    emptyState
+                }
             }
             .padding(16)
         }
@@ -200,63 +224,76 @@ struct TimetableView: View {
         .appHeader("Class Timetable")
         .notebookBack()
         .toolbar {
-            if store.data != nil {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Menu {
-                        Button { editing = TimetableEditTarget(original: nil) } label: { Label("Add a class", systemImage: "plus") }
-                        Button { importing = true } label: { Label("Upload a new PDF", systemImage: "arrow.up.doc") }
-                        if dev { Button { UIPasteboard.general.string = store.lastText } label: { Label("Copy text read from PDF", systemImage: "doc.on.doc") } }
-                        Button(role: .destructive) { confirmRemove = true } label: { Label("Remove timetable", systemImage: "trash") }
-                    } label: { Image(systemName: "ellipsis.circle") }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { Task { await refresh(term: selectedTerm) } } label: {
+                    if loading { ProgressView().tint(Theme.accent) }
+                    else { Image(systemName: "arrow.clockwise") }
                 }
+                .disabled(loading || imaluum.mode != .autoLogin)
             }
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
-            guard case .success(let url) = result else { return }
-            load(url)
+        .refreshable { await refresh(term: selectedTerm) }
+        .task {
+            viewedSnapshot = imaluum.defaultSchedule
+            await refresh(term: nil)
         }
-        .alert("Couldn't read this PDF", isPresented: $failed) {
-            Button("OK", role: .cancel) {}
-        } message: { Text("It should be the Course Registration Confirmation Slip, with the table of courses, days, times and venues." + (dev ? " The text that was read has been copied." : "")) }
         .sheet(item: $selected) { c in
-            TimetableDetail(c: c, onEdit: {
-                selected = nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { editing = TimetableEditTarget(original: c) }
-            })
+            TimetableDetail(c: c)
         }
-        .sheet(item: $editing) { target in
-            TimetableEditor(original: target.original, siblings: siblings(of: target.original),
-                            onSave: { c, others in save(c, original: target.original, others: others) },
-                            onDelete: { others in delete(target.original, others: others) })
-        }
-        .confirmationDialog("Remove the timetable?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { store.remove() }
-        }
-    }
-
-    private func load(_ url: URL) {
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let r = TimetableParser.read(url)
-        if let t = r.data { store.replace(with: t, text: r.text) } else { if dev { UIPasteboard.general.string = r.text }; failed = true }
     }
 
     private var emptyState: some View {
         VStack(spacing: 14) {
             Image(systemName: "calendar").font(.system(size: 44)).foregroundStyle(Theme.accent)
             Text("Your classes, one glance").font(Theme.font(.title3.weight(.semibold))).foregroundStyle(Theme.txt)
-            Text("Upload your Course Registration Confirmation Slip (PDF). It is read on your phone, nothing is sent anywhere. Then add the Class Timetable widget to your home screen.")
+            Text(imaluum.isLinked
+                 ? "No classes were found for this semester on iMa'luum. Pull down to refresh or pick another semester."
+                 : "Link your iMa'luum account to automatically sync your Class Timetable and Home Screen widget.")
                 .font(Theme.read(.subheadline)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
-            Button { importing = true } label: {
-                Label("Choose PDF", systemImage: "arrow.up.doc").font(Theme.font(.subheadline.weight(.semibold)))
-                    .padding(.horizontal, 20).padding(.vertical, 12)
-                    .background(Theme.accent, in: Capsule()).foregroundStyle(Theme.onAccent)
-            }
-            Button { editing = TimetableEditTarget(original: nil) } label: {
-                Text("or add your classes by hand").font(Theme.font(.subheadline.weight(.semibold))).foregroundStyle(Theme.accent)
+            if !imaluum.isLinked {
+                NavigationLink { IMaluumLinkView() } label: {
+                    Label("Link iMa'luum Account", systemImage: "link")
+                        .font(Theme.font(.subheadline.weight(.semibold)))
+                        .padding(.horizontal, 20).padding(.vertical, 12)
+                        .background(Theme.accent, in: Capsule()).foregroundStyle(Theme.onAccent)
+                }
+                .buttonStyle(.plain)
+            } else if !terms.isEmpty {
+                semesterMenu
             }
         }
         .frame(maxWidth: .infinity).padding(.vertical, 40).padding(.horizontal, 8)
+    }
+
+    @ViewBuilder private var semesterMenu: some View {
+        Menu {
+            ForEach(terms) { term in
+                Button {
+                    selectedTerm = term
+                    if let cached = imaluum.loadSchedule(for: term) {
+                        viewedSnapshot = cached
+                    }
+                    Task { await refresh(term: term) }
+                } label: {
+                    if term == currentTerm {
+                        Label(term.label, systemImage: "checkmark")
+                    } else {
+                        Text(term.label)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text("Semester")
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
+            }
+            .font(Theme.font(.caption).weight(.semibold))
+            .foregroundColor(Theme.accent)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Theme.surface2)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(Theme.line))
+        }
     }
 
     @ViewBuilder private func content(_ t: TimetableData) -> some View {
@@ -269,6 +306,9 @@ struct TimetableView: View {
                 Text("\(t.codes.count) subjects · \(creditText(t.credits)) credits").font(Theme.font(.caption)).foregroundColor(Theme.muted)
             }
             Spacer()
+            if !terms.isEmpty {
+                semesterMenu
+            }
         }
         .padding(.horizontal, 2)
         TimelineView(.periodic(from: Date(), by: 30)) { ctx in   // so the water level and "today" stay right
@@ -277,94 +317,36 @@ struct TimetableView: View {
                           showCards: widgetSettings.settings.showCards, timeOnTop: widgetSettings.settings.timeOnTop)
         }
         .padding(5)
-            .glowCard()
+        .glowCard()
 
         Text("To add the widget: touch and hold the home screen, tap +, search iTa'leem and pick Class Timetable.")
             .font(Theme.font(.caption)).foregroundColor(Theme.muted).padding(.horizontal, 4)
     }
 
-    private func subjectRow(_ t: TimetableData, _ code: String, last: Bool) -> some View {
-        let mine = t.classes.filter { $0.code == code }
-        // the same time and venue on several days is one line: "Mon, Wed · 10:00–11:20 AM"
-        var slots: [(days: [Int], c: TimetableClass)] = []
-        for c in mine {
-            if let i = slots.firstIndex(where: { $0.c.startMin == c.startMin && $0.c.endMin == c.endMin && $0.c.venue == c.venue }) { slots[i].days.append(c.day) }
-            else { slots.append(([c.day], c)) }
-        }
-        return HStack(alignment: .top, spacing: 12) {
-            Capsule().fill(Theme.accent).frame(width: 4)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(code).font(Theme.font(.subheadline).weight(.semibold)).foregroundColor(Theme.txt)
-                Text(TimetableText.normalCase(mine[0].title)).font(Theme.font(.footnote)).foregroundColor(Theme.txt).lineLimit(2)
-                Text("Section \(mine[0].section) · \(creditText(mine[0].credit)) credit\(mine[0].credit == 1 ? "" : "s")")
-                    .font(Theme.font(.caption)).foregroundColor(Theme.muted)
-                ForEach(Array(slots.enumerated()), id: \.offset) { _, s in
-                    let days = s.days.sorted().map { TimetableText.dayNames[$0 - 1] }.joined(separator: ", ")
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: "clock").font(.system(size: 10)).foregroundColor(Theme.accent).frame(width: 12)
-                            Text(days + " · " + s.c.range).font(Theme.font(.caption)).foregroundColor(Theme.txt)
-                        }
-                        // the venue is never cut: it wraps onto as many rows as it needs
-                        if !s.c.venue.isEmpty {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: "mappin.and.ellipse").font(.system(size: 10)).foregroundColor(Theme.accent).frame(width: 12)
-                                Text(s.c.venue).font(Theme.font(.caption)).foregroundColor(Theme.muted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                    .padding(.top, 3)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(Rectangle().fill(Theme.line).frame(height: last ? 0 : 1), alignment: .bottom)
-    }
-
     private func creditText(_ c: Double) -> String { c == c.rounded() ? "\(Int(c))" : String(format: "%.1f", c) }
 
-    // MARK: editing by hand
-
-    /// The same subject at the same time and place on other days (an edit can apply to all of them)
-    private func siblings(of o: TimetableClass?) -> [TimetableClass] {
-        guard let o, let t = store.data else { return [] }
-        return t.classes.filter { $0.id != o.id && $0.code == o.code && $0.section == o.section
-            && $0.startMin == o.startMin && $0.endMin == o.endMin && $0.venue == o.venue }
-    }
-
-    private func finish(_ t: TimetableData) {
-        var t = t
-        var seen = Set<String>()
-        t.classes = t.classes.filter { seen.insert($0.id).inserted }   // no two identical boxes
-        t.updated = Date()
-        if t.classes.isEmpty { store.remove() } else { store.update(t) }
-    }
-
-    private func save(_ c: TimetableClass, original: TimetableClass?, others: Bool) {
-        var t = store.data ?? TimetableData(session: "", semester: "", classes: [], updated: Date())
-        if let o = original, let i = t.classes.firstIndex(where: { $0.id == o.id }) {
-            if others {
-                for j in t.classes.indices where j != i && siblings(of: o).contains(where: { $0.id == t.classes[j].id }) {
-                    var s = c
-                    s.day = t.classes[j].day
-                    t.classes[j] = s
+    private func refresh(term: IMaluumTerm?) async {
+        guard imaluum.mode == .autoLogin else {
+            if let cached = imaluum.loadSchedule(for: term) {
+                viewedSnapshot = cached
+                if imaluum.mode == .oneTime {
+                    banner = "One-time sync · saved \(cached.savedAt.formatted(date: .abbreviated, time: .shortened))"
                 }
+            } else if term != nil && imaluum.mode == .oneTime {
+                banner = "One-time sync only saved your default semester. Switch to Save login locally to view other semesters."
             }
-            t.classes[i] = c
-        } else {
-            t.classes.append(c)
+            return
         }
-        finish(t)
-    }
-
-    private func delete(_ original: TimetableClass?, others: Bool) {
-        guard let o = original, var t = store.data else { return }
-        let gone = Set([o.id] + (others ? siblings(of: o).map { $0.id } : []))
-        t.classes.removeAll { gone.contains($0.id) }
-        finish(t)
+        loading = true
+        defer { loading = false }
+        do {
+            let fresh = try await IMaluumClient.shared.fetchSchedule(term: term)
+            viewedSnapshot = fresh
+            banner = nil
+        } catch {
+            IMaluumClient.shared.updateFailureBanner(error)
+            banner = imaluum.bannerMessage
+        }
     }
 }
 
@@ -534,11 +516,6 @@ private struct TimetableDetail: View {
             row("clock", c.range)
             if !c.venue.isEmpty { row("mappin.and.ellipse", c.venue) }
             row("person.2", "Section \(c.section) · \(c.credit == c.credit.rounded() ? "\(Int(c.credit))" : String(format: "%.1f", c.credit)) credit\(c.credit == 1 ? "" : "s")")
-            Button { onEdit() } label: {
-                Label("Edit this class", systemImage: "pencil").font(Theme.font(.subheadline.weight(.semibold)))
-                    .foregroundColor(Theme.accent)
-            }
-            .padding(.top, 4)
         }
         .padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 12)
         .background(GeometryReader { g in Color.clear.preference(key: TimetableSheetHeight.self, value: g.size.height) })
