@@ -275,20 +275,7 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
             return keys
         }
 
-        // Seed recent existing alerts so duplicates/thread updates matching already-seen items don't fire a push.
-        if let last {
-            for n in r.notifications where n.id <= last {
-                let ts = Double(n.timecreated ?? 0)
-                guard ts > 0, now - ts < groupWindow else { continue }
-                for key in alertGroupKeys(for: n) {
-                    if let prev = seenKeys[key] {
-                        seenKeys[key] = max(prev, ts)
-                    } else {
-                        seenKeys[key] = ts
-                    }
-                }
-            }
-        } else {
+        guard let last else {
             // Very first run: remember what exists, don't notify for old items.
             for n in r.notifications {
                 let ts = Double(n.timecreated ?? 0)
@@ -300,6 +287,19 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
             defaults.set(seenKeys, forKey: seenKeyStorage)
             defaults.set(r.notifications.map(\.id).max() ?? 0, forKey: "notif.lastId")
             return
+        }
+
+        // Seed recent existing alerts so duplicates/thread updates matching already-seen items don't fire a push.
+        for n in r.notifications where n.id <= last {
+            let ts = Double(n.timecreated ?? 0)
+            guard ts > 0, now - ts < groupWindow else { continue }
+            for key in alertGroupKeys(for: n) {
+                if let prev = seenKeys[key] {
+                    seenKeys[key] = max(prev, ts)
+                } else {
+                    seenKeys[key] = ts
+                }
+            }
         }
 
         defer {
@@ -332,7 +332,7 @@ final class NotificationManager: NSObject, ObservableObject, UNUserNotificationC
             let copy = AlertCopy(n)
             if copy.isFormatted {
                 let activities = copy.activities
-                let destination = activities.count == 1 ? activities.first?.destination : nil
+                let destination: AlertActivityDestination? = activities.count == 1 ? activities.first?.destination : nil
                 await post(id: "alert.\(n.id)", title: copy.title, body: copy.message.plainText,
                            activityURL: destination?.url, threadId: n.muteKey)
                 continue
