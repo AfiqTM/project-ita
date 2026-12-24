@@ -373,30 +373,29 @@ final class IMaluumClient {
     private static let ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
     private var session: URLSession
-    private var cookieStorage: HTTPCookieStorage
     private var isAuthenticated = false
     private var inflightLogin: Task<Void, Error>?
     private var lastAutoFail = Date.distantPast
 
-    private init() {
-        let storage = HTTPCookieStorage()
+    private static func makeSession() -> URLSession {
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.httpCookieStorage = storage
         cfg.httpCookieAcceptPolicy = .always
         cfg.httpShouldSetCookies = true
         cfg.timeoutIntervalForRequest = 25
-        cfg.httpAdditionalHeaders = ["User-Agent": Self.ua, "Accept-Language": "en"]
-        self.cookieStorage = storage
-        self.session = URLSession(configuration: cfg)
+        cfg.httpAdditionalHeaders = ["User-Agent": ua, "Accept-Language": "en"]
+        return URLSession(configuration: cfg)
+    }
+
+    private init() {
+        self.session = Self.makeSession()
     }
 
     func clearSession() {
         isAuthenticated = false
         inflightLogin?.cancel()
         inflightLogin = nil
-        if let cookies = cookieStorage.cookies {
-            for c in cookies { cookieStorage.deleteCookie(c) }
-        }
+        session.invalidateAndCancel()
+        session = Self.makeSession()
     }
 
     // MARK: Authentication
@@ -426,11 +425,16 @@ final class IMaluumClient {
         fields[form.userField] = user.trimmingCharacters(in: .whitespacesAndNewlines)
         fields[form.passField] = pass
         if fields["_eventId"] == nil { fields["_eventId"] = "submit" }
+        fields["submit"] = "LOGIN"
 
         var req = URLRequest(url: form.action)
         req.httpMethod = "POST"
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         req.setValue(pageURL.absoluteString, forHTTPHeaderField: "Referer")
+        if let scheme = pageURL.scheme, let host = pageURL.host {
+            let port = pageURL.port.map { ":\($0)" } ?? ""
+            req.setValue("\(scheme)://\(host)\(port)", forHTTPHeaderField: "Origin")
+        }
         req.httpBody = fields.map { "\(Self.urlEncode($0.key))=\(Self.urlEncode($0.value))" }
             .joined(separator: "&").data(using: .utf8)
 
@@ -446,8 +450,12 @@ final class IMaluumClient {
 
         if finalURL.host?.contains("cas.iium.edu.my") == true {
             let lower = finalHTML.lowercased()
-            if lower.contains("invalid") || lower.contains("incorrect") || lower.contains("wrong") || lower.contains("failed") {
+            if lower.contains("invalid") || lower.contains("incorrect") || lower.contains("wrong") || lower.contains("failed") || lower.contains("bad credentials") {
                 throw IMaluumError.badCredentials
+            }
+            if let alert = Self.firstMatch(#"<div[^>]*class="[^"]*alert-danger[^"]*"[^>]*>(.*?)</div>"#, in: finalHTML, group: 1) {
+                let clean = Self.cleanHTML(alert)
+                if !clean.isEmpty { throw IMaluumError.loginFailed(clean) }
             }
             throw IMaluumError.loginFailed("iMa'luum sign-in didn't complete.")
         }
