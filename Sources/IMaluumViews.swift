@@ -520,10 +520,84 @@ struct IMaluumCAMView: View {
 
 // MARK: - 3. Final Exam
 
+private struct VerticalDashedLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.midX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        return p
+    }
+}
+
+private struct ParsedExamEntry: Identifiable {
+    let exam: IMaluumExamItem
+    let date: Date?
+    let formattedDate: String
+    var id: String { exam.id }
+}
+
 struct IMaluumFinalExamView: View {
     @ObservedObject private var store = IMaluumStore.shared
     @State private var loading = false
     @State private var banner: String?
+
+    private static let parseFormats = [
+        "dd/MM/yyyy", "d/M/yyyy", "dd-MM-yyyy", "yyyy-MM-dd", "dd MMM yyyy"
+    ]
+
+    private static func parseDate(_ raw: String) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let cal = Calendar.current
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        for fmt in parseFormats {
+            df.dateFormat = fmt
+            if let d = df.date(from: trimmed) {
+                return cal.startOfDay(for: d)
+            }
+        }
+        return nil
+    }
+
+    private static func formatDisplayDate(_ date: Date?, fallback: String) -> String {
+        guard let date else { return fallback }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "EEE, d MMM yyyy"
+        return df.string(from: date)
+    }
+
+    private static func timeSortRank(_ raw: String) -> Int {
+        let up = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if up == "AM" { return 0 }
+        if up == "PM" { return 1 }
+        return 2
+    }
+
+    private func sortedEntries(from exams: [IMaluumExamItem]) -> [ParsedExamEntry] {
+        let mapped = exams.enumerated().map { idx, e -> (Int, ParsedExamEntry) in
+            let d = Self.parseDate(e.date)
+            let formatted = Self.formatDisplayDate(d, fallback: e.date)
+            return (idx, ParsedExamEntry(exam: e, date: d, formattedDate: formatted))
+        }
+        return mapped.sorted { lhs, rhs in
+            switch (lhs.1.date, rhs.1.date) {
+            case let (ld?, rd?):
+                if ld != rd { return ld < rd }
+                let lr = Self.timeSortRank(lhs.1.exam.time)
+                let rr = Self.timeSortRank(rhs.1.exam.time)
+                if lr != rr { return lr < rr }
+                return lhs.0 < rhs.0
+            case (_?, nil):
+                return true
+            case (nil, _?):
+                return false
+            case (nil, nil):
+                return lhs.0 < rhs.0
+            }
+        }.map { $0.1 }
+    }
 
     var body: some View {
         ScrollView {
@@ -535,9 +609,12 @@ struct IMaluumFinalExamView: View {
                         emptyCard(icon: "doc.text.magnifyingglass", title: "No final exam schedule",
                                   detail: "Your final exam timetable will appear here once released on iMa'luum.")
                     } else {
-                        ForEach(snap.exams) { exam in
-                            examCard(exam)
+                        let entries = sortedEntries(from: snap.exams)
+                        countdownHero(entries: entries)
+                        if let strip = calendarDays(for: entries), !strip.days.isEmpty {
+                            calendarGrid(days: strip.days, examDays: strip.examDays)
                         }
+                        timelineList(entries: entries)
                     }
                     updatedFooter(snap.savedAt)
                 } else if loading {
@@ -547,7 +624,8 @@ struct IMaluumFinalExamView: View {
                               detail: store.isLinked ? "Pull down to refresh from iMa'luum." : "Link your iMa'luum account in Others to view your final exam schedule.")
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 16)
         }
         .background(Theme.bg.ignoresSafeArea())
         .appHeader("Final Exam")
@@ -568,57 +646,230 @@ struct IMaluumFinalExamView: View {
         }
     }
 
-    private func examCard(_ e: IMaluumExamItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top) {
+    @ViewBuilder
+    private func countdownHero(entries: [ParsedExamEntry]) -> some View {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let upcomingIdx = entries.firstIndex { entry in
+            guard let d = entry.date else { return false }
+            return d >= today
+        }
+        let hasAnyParsedDate = entries.contains { $0.date != nil }
+
+        HStack(alignment: .center, spacing: 16) {
+            if let idx = upcomingIdx, let nextDate = entries[idx].date {
+                let days = cal.dateComponents([.day], from: today, to: nextDate).day ?? 0
+                let headline: String = {
+                    if days == 0 { return "exam today" }
+                    let word = days == 1 ? "day" : "days"
+                    return idx == 0 ? "\(word) to your first exam" : "\(word) to your next exam"
+                }()
+
+                Text("\(days)")
+                    .font(.system(size: 80, weight: .bold))
+                    .foregroundColor(Theme.accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(e.code)
-                            .font(Theme.font(.caption).weight(.bold))
-                            .foregroundColor(Theme.accent)
-                        if !e.section.isEmpty {
-                            Text("· Sec \(e.section)")
-                                .font(Theme.font(.caption))
-                                .foregroundColor(Theme.muted)
-                        }
-                    }
-                    Text(TimetableText.normalCase(e.name))
-                        .font(Theme.font(.subheadline).weight(.semibold))
+                    Text(headline)
+                        .font(.system(size: 18, weight: .regular))
                         .foregroundColor(Theme.txt)
+                    Text("\(entries.count) paper\(entries.count == 1 ? "" : "s")")
+                        .font(.system(size: 13))
+                        .foregroundColor(Theme.muted)
                 }
-                Spacer(minLength: 8)
-                if !e.seat.isEmpty && e.seat != "-" {
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text("Seat \(e.seat)")
-                            .font(Theme.font(.caption).weight(.bold))
-                            .foregroundColor(Theme.onAccent)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Theme.accent)
-                            .clipShape(Capsule())
+            } else {
+                Text("\(entries.count)")
+                    .font(.system(size: 64, weight: .bold))
+                    .foregroundColor(Theme.accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hasAnyParsedDate ? "all exams completed" : "paper\(entries.count == 1 ? "" : "s") scheduled")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundColor(Theme.txt)
+                    if hasAnyParsedDate {
+                        Text("\(entries.count) paper\(entries.count == 1 ? "" : "s")")
+                            .font(.system(size: 13))
+                            .foregroundColor(Theme.muted)
                     }
                 }
             }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 6)
+    }
 
-            HStack(spacing: 14) {
-                Label(e.date, systemImage: "calendar")
-                    .font(Theme.font(.caption))
-                    .foregroundColor(Theme.txt)
-                if !e.time.isEmpty {
-                    Label(e.time, systemImage: "clock")
-                        .font(Theme.font(.caption))
-                        .foregroundColor(Theme.accent)
+    private func calendarDays(for entries: [ParsedExamEntry]) -> (days: [Date], examDays: Set<Date>)? {
+        let cal = Calendar.current
+        let parsedDates = entries.compactMap(\.date)
+        guard let first = parsedDates.min(), let last = parsedDates.max() else { return nil }
+        let examDays = Set(parsedDates)
+        let cap = cal.date(byAdding: .day, value: 31, to: first) ?? last
+        let end = min(last, cap)
+        var days: [Date] = []
+        var cursor = first
+        while cursor <= end && days.count < 32 {
+            days.append(cursor)
+            guard let next = cal.date(byAdding: .day, value: 1, to: cursor) else { break }
+            cursor = next
+        }
+        return (days, examDays)
+    }
+
+    private func calendarGrid(days: [Date], examDays: Set<Date>) -> some View {
+        let cal = Calendar.current
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 8)
+        return LazyVGrid(columns: columns, spacing: 6) {
+            ForEach(days, id: \.self) { d in
+                let isExam = examDays.contains(d)
+                let num = cal.component(.day, from: d)
+                if isExam {
+                    Text("\(num)")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Theme.onAccent)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .background(Theme.accent)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    Text("\(num)")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Theme.muted)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 42)
+                        .glowCard(radius: 10)
                 }
-            }
-
-            if !e.venue.isEmpty {
-                Label(e.venue, systemImage: "mappin.and.ellipse")
-                    .font(Theme.font(.caption))
-                    .foregroundColor(Theme.muted)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glowCard(radius: 14)
+    }
+
+    private func timelineList(entries: [ParsedExamEntry]) -> some View {
+        let cal = Calendar.current
+        return VStack(spacing: 0) {
+            ForEach(Array(entries.enumerated()), id: \.element.id) { idx, entry in
+                let prevDate = idx > 0 ? entries[idx - 1].date : nil
+                let connector = connectorSpec(idx: idx, prevDate: prevDate, currentDate: entry.date, cal: cal)
+
+                HStack(spacing: 14) {
+                    VerticalDashedLine()
+                        .stroke(Theme.accent.opacity(0.45), style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
+                        .frame(width: 2)
+                    if !connector.label.isEmpty {
+                        Text(connector.label)
+                            .font(.system(size: 12))
+                            .foregroundColor(Theme.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, 28)
+                .frame(height: connector.height)
+
+                examTicketCard(entry)
+            }
+        }
+    }
+
+    private func connectorSpec(idx: Int, prevDate: Date?, currentDate: Date?, cal: Calendar) -> (height: CGFloat, label: String) {
+        if idx == 0 { return (32, "") }
+        guard let prev = prevDate, let curr = currentDate,
+              let diff = cal.dateComponents([.day], from: prev, to: curr).day else {
+            return (28, "")
+        }
+        if diff <= 0 { return (24, "Same day") }
+        if diff == 1 { return (32, "Next day") }
+        if diff == 2 { return (36, "2 days later") }
+        if diff == 3 { return (44, "3 days later") }
+        if diff == 7 { return (68, "After a week") }
+        return (min(80, CGFloat(24 + diff * 8)), "\(diff) days later")
+    }
+
+    @ViewBuilder
+    private func examTimeView(_ raw: String) -> some View {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let up = trimmed.uppercased()
+        if trimmed.isEmpty {
+            EmptyView()
+        } else if up == "AM" {
+            HStack(spacing: 5) {
+                Image(systemName: "sun.max")
+                Text("9:00 AM")
+            }
+            .font(.system(size: 13))
+            .foregroundColor(Theme.txt)
+        } else if up == "PM" {
+            HStack(spacing: 5) {
+                Image(systemName: "circle.lefthalf.filled")
+                Text("2:30 PM")
+            }
+            .font(.system(size: 13))
+            .foregroundColor(Theme.txt)
+        } else if trimmed.rangeOfCharacter(from: .decimalDigits) != nil {
+            Text(trimmed)
+                .font(.system(size: 13))
+                .foregroundColor(Theme.txt)
+        } else {
+            Text("Time unclear (“\(trimmed)”), please check")
+                .font(.system(size: 13))
+                .foregroundColor(Theme.txt)
+        }
+    }
+
+    private func examTicketCard(_ entry: ParsedExamEntry) -> some View {
+        let e = entry.exam
+        let codeAndSec = e.section.isEmpty ? e.code : "\(e.code), Sec \(e.section)"
+        let meta = [e.venue.trimmingCharacters(in: .whitespacesAndNewlines), codeAndSec.trimmingCharacters(in: .whitespacesAndNewlines)]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+
+        return HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(entry.formattedDate)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(Theme.accent)
+
+                Text(TimetableText.normalCase(e.name))
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Theme.txt)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                examTimeView(e.time)
+
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.muted)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if !e.seat.isEmpty && e.seat != "-" {
+                VStack(spacing: 0) {
+                    Text("Seat")
+                        .font(.system(size: 12))
+                    Text(e.seat)
+                        .font(.system(size: 30, weight: .bold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                }
+                .foregroundColor(Theme.onAccent)
+                .frame(width: 82)
+                .frame(maxHeight: .infinity)
+                .background(Theme.accent)
+                .overlay(alignment: .leading) {
+                    VerticalDashedLine()
+                        .stroke(Theme.bg, style: StrokeStyle(lineWidth: 2, dash: [4, 4]))
+                        .frame(width: 2)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .glowCard(radius: 16)
     }
 
     private func refresh() async {
@@ -649,6 +900,10 @@ struct IMaluumResultView: View {
     @State private var loading = false
     @State private var banner: String?
 
+    private static let letterGrades: Set<String> = [
+        "A", "A-", "A+", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "E", "F"
+    ]
+
     private var activeSnapshot: IMaluumResultSnapshot? { snapshot ?? store.defaultResult }
     private var terms: [IMaluumTerm] { activeSnapshot?.allSem ?? store.defaultResult?.allSem ?? [] }
 
@@ -658,23 +913,6 @@ struct IMaluumResultView: View {
                 IMaluumStatusBanner(message: banner)
 
                 if let snap = activeSnapshot {
-                    // Semester header
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(snap.current.label)
-                                .font(Theme.font(.subheadline).weight(.semibold))
-                                .foregroundColor(Theme.txt)
-                            Text("\(snap.subjects.count) subject\(snap.subjects.count == 1 ? "" : "s")")
-                                .font(Theme.font(.caption))
-                                .foregroundColor(Theme.muted)
-                        }
-                        Spacer()
-                        if !terms.isEmpty {
-                            semesterMenu(current: snap.current)
-                        }
-                    }
-                    .padding(.horizontal, 2)
-
                     // Block warnings if any
                     ForEach(snap.blockMessages, id: \.self) { msg in
                         HStack(alignment: .top, spacing: 10) {
@@ -689,43 +927,42 @@ struct IMaluumResultView: View {
                         .glowCard(radius: 14)
                     }
 
-                    // GPA & CGPA summary card
+                    // GPA & CGPA ring summary card
                     if let sum = snap.summary {
                         summaryCard(sum)
                     }
 
-                    // Subjects list
+                    // Subjects split into graded and non-graded
                     if snap.subjects.isEmpty {
                         emptyCard(icon: "graduationcap", title: "No results available",
                                   detail: "No course evaluations processed for \(snap.current.label).")
                     } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(snap.subjects.enumerated()), id: \.element.id) { idx, s in
-                                HStack(alignment: .center, spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(s.code)
-                                            .font(Theme.font(.caption).weight(.bold))
-                                            .foregroundColor(Theme.accent)
+                        let graded = snap.subjects.filter { isLetterGrade($0.grade) }
+                        let other = snap.subjects.filter { !isLetterGrade($0.grade) }
+
+                        if !graded.isEmpty {
+                            gradedListCard(graded)
+                        }
+
+                        if !other.isEmpty {
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                                ForEach(other) { s in
+                                    VStack(alignment: .leading, spacing: 3) {
                                         Text(TimetableText.normalCase(s.title))
-                                            .font(Theme.font(.subheadline).weight(.medium))
+                                            .font(.system(size: 13, weight: .semibold))
                                             .foregroundColor(Theme.txt)
-                                        if !s.chr.isEmpty {
-                                            Text("\(s.chr) credit hour\(s.chr == "1" ? "" : "s")")
-                                                .font(Theme.font(.caption2))
-                                                .foregroundColor(Theme.muted)
-                                        }
+                                            .lineLimit(2)
+                                        Text(nonGradedLabel(for: s))
+                                            .font(.system(size: 12))
+                                            .foregroundColor(Theme.muted)
                                     }
-                                    Spacer(minLength: 8)
-                                    Text(s.grade.isEmpty ? "-" : s.grade)
-                                        .font(Theme.font(.headline).weight(.bold))
-                                        .foregroundColor(Theme.accent)
-                                        .frame(minWidth: 34, alignment: .trailing)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 12)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .glowCard(radius: 20)
                                 }
-                                .padding(14)
-                                .overlay(Rectangle().fill(Theme.line).frame(height: idx < snap.subjects.count - 1 ? 1 : 0), alignment: .bottom)
                             }
                         }
-                        .glowCard(radius: 14)
                     }
 
                     updatedFooter(snap.savedAt)
@@ -742,7 +979,10 @@ struct IMaluumResultView: View {
         .appHeader("Result")
         .notebookBack()
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                if !terms.isEmpty {
+                    semesterMenu(current: activeSnapshot?.current)
+                }
                 Button { Task { await load(term: selectedTerm) } } label: {
                     if loading { ProgressView().tint(Theme.accent) }
                     else { Image(systemName: "arrow.clockwise") }
@@ -758,7 +998,63 @@ struct IMaluumResultView: View {
         }
     }
 
-    private func semesterMenu(current: IMaluumTerm) -> some View {
+    private func isLetterGrade(_ raw: String) -> Bool {
+        Self.letterGrades.contains(raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
+    }
+
+    private func formatCredits(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if trimmed.hasSuffix(".00") { return String(trimmed.dropLast(3)) }
+        if trimmed.hasSuffix(".0") { return String(trimmed.dropLast(2)) }
+        return trimmed
+    }
+
+    private func isZeroCredits(_ raw: String) -> Bool {
+        let c = formatCredits(raw)
+        return c.isEmpty || c == "0"
+    }
+
+    private func displayStatus(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed == trimmed.uppercased() && trimmed.count > 1 {
+            return trimmed.capitalized
+        }
+        return trimmed
+    }
+
+    private func nonGradedLabel(for s: IMaluumResultSubject) -> String {
+        let up = s.grade.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch up {
+        case "PA": return "Passed (PA)"
+        case "W":  return "Withdrawn (W)"
+        case "AU": return "Audit (AU)"
+        case "EX": return "Exempted (EX)"
+        case "IP": return "In Progress (IP)"
+        case "I":  return "Incomplete (I)"
+        case "S":  return "Satisfactory (S)"
+        case "U":  return "Unsatisfactory (U)"
+        case "TR": return "Transferred (TR)"
+        default:   return s.grade.isEmpty ? s.code : s.grade
+        }
+    }
+
+    private func gradeBadgeColors(_ raw: String) -> (bg: Color, fg: Color) {
+        let up = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch up {
+        case "A", "A+", "A-":
+            return (Theme.accent, Theme.onAccent)
+        case "B+", "B":
+            return (Theme.accent.opacity(0.18), Theme.accent)
+        case "B-", "C+", "C":
+            return (Theme.surface2, Theme.txt.opacity(0.85))
+        default:
+            let red = Color(hex: ThemeStore.shared.palette.red)
+            return (red.opacity(0.18), red)
+        }
+    }
+
+    private func semesterMenu(current: IMaluumTerm?) -> some View {
         Menu {
             ForEach(terms) { t in
                 Button {
@@ -775,12 +1071,15 @@ struct IMaluumResultView: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Text("Semester")
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
+                Text(current?.label ?? "Semester")
+                    .lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
             }
-            .font(Theme.font(.caption).weight(.semibold))
+            .font(.system(size: 13, weight: .semibold))
             .foregroundColor(Theme.accent)
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
             .background(Theme.surface2)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(Theme.line))
@@ -788,51 +1087,114 @@ struct IMaluumResultView: View {
     }
 
     private func summaryCard(_ s: IMaluumResultSummary) -> some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                statBox(title: "GPA", value: s.gpa.isEmpty ? "-" : s.gpa, sub: s.totalHours.isEmpty ? "" : "\(s.totalHours) chr")
-                statBox(title: "CGPA", value: s.cgpa.isEmpty ? "-" : s.cgpa, sub: s.cumulativeHours.isEmpty ? "" : "\(s.cumulativeHours) chr")
+        let gpaRatio = min(max((Double(s.gpa) ?? 0) / 4.0, 0), 1)
+        let semCredits = formatCredits(s.totalHours)
+        let totalCredits = formatCredits(s.cumulativeHours)
+
+        return HStack(alignment: .center, spacing: 22) {
+            ZStack {
+                Circle()
+                    .stroke(Theme.line, lineWidth: 10)
+                Circle()
+                    .trim(from: 0, to: gpaRatio)
+                    .stroke(Theme.accent, style: StrokeStyle(lineWidth: 10, lineCap: .butt))
+                    .rotationEffect(.degrees(-90))
+                VStack(spacing: 2) {
+                    Text(s.gpa.isEmpty ? "-" : s.gpa)
+                        .font(.system(size: 38, weight: .bold))
+                        .foregroundColor(Theme.txt)
+                        .minimumScaleFactor(0.7)
+                        .lineLimit(1)
+                    Text("GPA out of 4")
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.muted)
+                }
             }
-            if !s.status.isEmpty || (!s.remark.isEmpty && s.remark != "-") {
-                Rectangle().fill(Theme.line).frame(height: 1)
-                HStack {
-                    if !s.status.isEmpty {
-                        Text("Status: ")
-                            .font(Theme.font(.caption)).foregroundColor(Theme.muted)
-                        + Text(s.status)
-                            .font(Theme.font(.caption).weight(.semibold)).foregroundColor(Theme.txt)
+            .frame(width: 148, height: 148)
+
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("CGPA")
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.muted)
+                    Text(s.cgpa.isEmpty ? "-" : s.cgpa)
+                        .font(.system(size: 32, weight: .bold))
+                        .foregroundColor(Theme.accent)
+                        .minimumScaleFactor(0.7)
+                        .lineLimit(1)
+                }
+
+                if !semCredits.isEmpty || !totalCredits.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if !semCredits.isEmpty {
+                            Text("\(semCredits) credits this semester")
+                        }
+                        if !totalCredits.isEmpty {
+                            Text("\(totalCredits) credits in total")
+                        }
                     }
-                    Spacer()
-                    if !s.remark.isEmpty && s.remark != "-" {
-                        Text(s.remark)
-                            .font(Theme.font(.caption))
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.muted)
+                }
+
+                if !s.status.isEmpty {
+                    Text(displayStatus(s.status))
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Theme.accent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 4)
+                        .overlay(Capsule().stroke(Theme.accent, lineWidth: 1))
+                }
+
+                if !s.remark.isEmpty && s.remark != "-" {
+                    Text(s.remark)
+                        .font(.system(size: 11))
+                        .foregroundColor(Theme.muted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .glowCard(radius: 24)
+    }
+
+    private func gradedListCard(_ graded: [IMaluumResultSubject]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(graded.enumerated()), id: \.element.id) { idx, s in
+                let colors = gradeBadgeColors(s.grade)
+                let cr = formatCredits(s.chr)
+                let subtitle = isZeroCredits(s.chr) ? s.code : "\(s.code), \(cr) credit\(cr == "1" ? "" : "s")"
+
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(TimetableText.normalCase(s.title))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(Theme.txt)
+                            .lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 12))
                             .foregroundColor(Theme.muted)
+                    }
+                    Spacer(minLength: 8)
+                    Text(s.grade)
+                        .font(.system(size: 16, weight: .bold))
+                        .frame(width: 44, height: 34)
+                        .background(colors.bg)
+                        .foregroundColor(colors.fg)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .frame(minHeight: 59)
+                .overlay(alignment: .top) {
+                    if idx > 0 {
+                        Rectangle().fill(Theme.softLine).frame(height: 1)
                     }
                 }
             }
         }
-        .padding(14)
-        .glowCard(radius: 14)
-    }
-
-    private func statBox(title: String, value: String, sub: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(Theme.font(.caption2).weight(.semibold))
-                .foregroundColor(Theme.muted)
-            Text(value)
-                .font(Theme.font(.title2).weight(.bold))
-                .foregroundColor(Theme.accent)
-            if !sub.isEmpty {
-                Text(sub)
-                    .font(Theme.font(.caption2))
-                    .foregroundColor(Theme.muted)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Theme.surface2)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 2)
+        .glowCard(radius: 24)
     }
 
     private func load(term: IMaluumTerm?) async {
