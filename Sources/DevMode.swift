@@ -22,13 +22,14 @@ enum DevMode {
 }
 
 enum DevChannel: String, CaseIterable, Identifiable {
-    case login, attendance, ai
+    case login, attendance, ai, imaluum
     var id: String { rawValue }
     var title: String {
         switch self {
         case .login: return "Saved login"
         case .attendance: return "Auto Attendance (app and server)"
         case .ai: return "Noticeboard AI"
+        case .imaluum: return "iMa'luum"
         }
     }
 }

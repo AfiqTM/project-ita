@@ -351,6 +351,7 @@ enum IMaluumError: LocalizedError {
     case loginFailed(String)
     case parseFailed(String)
     case notPDF
+    case rateLimited
 
     var errorDescription: String? {
         switch self {
@@ -360,6 +361,7 @@ enum IMaluumError: LocalizedError {
         case .loginFailed(let m): return m
         case .parseFailed(let m): return m
         case .notPDF: return "iMa'luum did not return a PDF statement."
+        case .rateLimited: return "iMa'luum is rate-limiting requests (HTTP 429). Wait a moment and try again."
         }
     }
 }
@@ -390,6 +392,13 @@ final class IMaluumClient {
         self.session = Self.makeSession()
     }
 
+    func clearCookiesOnly() {
+        isAuthenticated = false
+        if let cookies = session.configuration.httpCookieStorage?.cookies {
+            for c in cookies { session.configuration.httpCookieStorage?.deleteCookie(c) }
+        }
+    }
+
     func clearSession() {
         isAuthenticated = false
         inflightLogin?.cancel()
@@ -403,20 +412,26 @@ final class IMaluumClient {
     /// Explicit login with matric no. and password (used by Link iMa'luum Account or auto-login).
     func login(user: String, pass: String) async throws {
         guard OfflineNet.shared.online else { throw IMaluumError.offline }
-        clearSession()
+        clearCookiesOnly()
 
         // 1. Load CAS login page
+        DevLog.add(.imaluum, "login: GET \(DevLog.exact(Self.casLoginURL))")
         let (pageData, pageResp) = try await session.data(from: Self.casLoginURL)
         let pageURL = pageResp.url ?? Self.casLoginURL
+        let pageStatus = (pageResp as? HTTPURLResponse)?.statusCode ?? 0
         let html = String(decoding: pageData, as: UTF8.self)
+        let getCookies = (session.configuration.httpCookieStorage?.cookies ?? []).map(\.name).sorted().joined(separator: ",")
+        DevLog.add(.imaluum, "login: GET -> HTTP \(pageStatus) \(DevLog.exact(pageURL)) len=\(html.count) cookies=[\(getCookies)]")
 
         // Already redirected into iMa'luum?
         if pageURL.host == Self.baseURL.host, !isLoginLanding(url: pageURL, html: html) {
             isAuthenticated = true
+            DevLog.add(.imaluum, "login: already authenticated", ok: true)
             return
         }
 
         guard let form = HTMLForm.loginForm(in: html, base: pageURL) else {
+            DevLog.add(.imaluum, "login: form not found in HTML", ok: false)
             throw IMaluumError.loginFailed("Couldn't read the iMa'luum sign-in form.")
         }
 
@@ -440,26 +455,36 @@ final class IMaluumClient {
 
         let (postData, postResp) = try await session.data(for: req)
         let finalURL = postResp.url ?? form.action
+        let postStatus = (postResp as? HTTPURLResponse)?.statusCode ?? 0
         let finalHTML = String(decoding: postData, as: UTF8.self)
+        let postCookies = (session.configuration.httpCookieStorage?.cookies ?? []).map(\.name).sorted().joined(separator: ",")
+        DevLog.add(.imaluum, "login: POST -> HTTP \(postStatus) \(DevLog.exact(finalURL)) len=\(finalHTML.count) cookies=[\(postCookies)]")
 
         if finalURL.host == Self.baseURL.host, !isLoginLanding(url: finalURL, html: finalHTML) {
             isAuthenticated = true
             lastAutoFail = .distantPast
+            DevLog.add(.imaluum, "login: authenticated OK", ok: true)
             return
         }
 
         if finalURL.host?.contains("cas.iium.edu.my") == true {
             let lower = finalHTML.lowercased()
             if lower.contains("invalid") || lower.contains("incorrect") || lower.contains("wrong") || lower.contains("failed") || lower.contains("bad credentials") {
+                DevLog.add(.imaluum, "login: bad credentials", ok: false)
                 throw IMaluumError.badCredentials
             }
             if let alert = Self.firstMatch(#"<div[^>]*class="[^"]*alert-danger[^"]*"[^>]*>(.*?)</div>"#, in: finalHTML, group: 1) {
                 let clean = Self.cleanHTML(alert)
-                if !clean.isEmpty { throw IMaluumError.loginFailed(clean) }
+                if !clean.isEmpty {
+                    DevLog.add(.imaluum, "login: CAS alert: \(clean)", ok: false)
+                    throw IMaluumError.loginFailed(clean)
+                }
             }
+            DevLog.add(.imaluum, "login: stuck on CAS title=\(Self.pageTitle(finalHTML))", ok: false)
             throw IMaluumError.loginFailed("iMa'luum sign-in didn't complete.")
         }
 
+        DevLog.add(.imaluum, "login: unexpected host \(finalURL.host ?? "nil")", ok: false)
         throw IMaluumError.loginFailed("Unexpected response from iMa'luum.")
     }
 
@@ -529,9 +554,23 @@ final class IMaluumClient {
             throw IMaluumError.loginFailed("Invalid server response.")
         }
 
-        let isPDF = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().contains("pdf")
+        let ct = http.value(forHTTPHeaderField: "Content-Type") ?? ""
+        let isPDF = ct.lowercased().contains("pdf")
+        let finalStr = http.url.map { DevLog.exact($0) } ?? "nil"
+        DevLog.add(.imaluum, "GET \(url.path) -> HTTP \(http.statusCode) bytes=\(data.count) ct=\(ct) final=\(finalStr)")
+
+        if http.statusCode == 429 {
+            DevLog.add(.imaluum, "GET \(url.path) -> HTTP 429 Too Many Requests (allowRetry=\(allowRetry))", ok: false)
+            if allowRetry {
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                return try await authedGet(url, headers: headers, allowRetry: false)
+            }
+            throw IMaluumError.rateLimited
+        }
+
         let textPreview = isPDF ? "" : String(decoding: data.prefix(2048), as: UTF8.self)
         if isLoginLanding(url: http.url, html: textPreview) || http.statusCode == 401 || http.statusCode == 419 {
+            DevLog.add(.imaluum, "GET \(url.path) treated as logged out (status=\(http.statusCode) allowRetry=\(allowRetry))", ok: false)
             isAuthenticated = false
             if allowRetry && IMaluumStore.shared.mode == .autoLogin {
                 try await ensureSession(force: true)
@@ -558,7 +597,8 @@ final class IMaluumClient {
         let resolvedPageURL = httpResp.url ?? pageURL
 
         // Extract #schedule-app data-token and data-endpoint
-        let appTag = Self.firstMatch(#"<[^>]*\bid\s*=\s*["']schedule-app["'][^>]*>"#, in: html, group: 0) ?? html
+        let appTagMatch = Self.firstMatch(#"<[^>]*\bid\s*=\s*["']schedule-app["'][^>]*>"#, in: html, group: 0)
+        let appTag = appTagMatch ?? html
         let token = Self.extractAttr("data-token", in: appTag) ?? Self.extractAttr("data-token", in: html) ?? ""
         let rawEndpoint = (Self.extractAttr("data-endpoint", in: appTag) ?? Self.extractAttr("data-endpoint", in: html))?
             .replacingOccurrences(of: "&amp;", with: "&")
@@ -569,21 +609,29 @@ final class IMaluumClient {
             endpointURL = Self.baseURL.appendingPathComponent("MyAcademic/schedule/data")
         }
 
+        let csrf = Self.extractMetaContent("csrf-token", in: html) ?? ""
+        DevLog.add(.imaluum, "schedule: appTag=\(appTagMatch != nil) tokenLen=\(token.count) csrfLen=\(csrf.count) endpoint=\(DevLog.exact(endpointURL)) title=\(Self.pageTitle(html))")
+
         var headers = [
             "X-Requested-With": "XMLHttpRequest",
             "Accept": "application/json",
             "Referer": resolvedPageURL.absoluteString
         ]
         if !token.isEmpty { headers["X-Page-Token"] = token }
-        if let csrf = Self.extractMetaContent("csrf-token", in: html), !csrf.isEmpty {
-            headers["X-CSRF-TOKEN"] = csrf
-        }
+        if !csrf.isEmpty { headers["X-CSRF-TOKEN"] = csrf }
 
         let (jsonData, _) = try await authedGet(endpointURL, headers: headers)
-        let snap = try Self.parseScheduleJSON(jsonData, fallbackTerm: term)
-        IMaluumStore.shared.saveSchedule(snap, isDefault: term == nil)
-        IMaluumStore.shared.markSynced()
-        return snap
+        do {
+            let snap = try Self.parseScheduleJSON(jsonData, fallbackTerm: term)
+            DevLog.add(.imaluum, "schedule: parsed classes=\(snap.timetable.classes.count) terms=\(snap.allSem.count) cur=\(snap.current.label)", ok: true)
+            IMaluumStore.shared.saveSchedule(snap, isDefault: term == nil)
+            IMaluumStore.shared.markSynced()
+            return snap
+        } catch {
+            let preview = String(decoding: jsonData.prefix(200), as: UTF8.self).replacingOccurrences(of: "\n", with: " ")
+            DevLog.add(.imaluum, "schedule: parse failed \(error.localizedDescription) preview=\(preview)", ok: false)
+            throw error
+        }
     }
 
     // MARK: 2. CAMs
@@ -593,6 +641,7 @@ final class IMaluumClient {
         let (data, _) = try await authedGet(url)
         let html = String(decoding: data, as: UTF8.self)
         let courses = Self.parseCAMHTML(html)
+        Self.logTableParse("cam", html: html, parsedCount: courses.count)
         let snap = IMaluumCAMSnapshot(courses: courses, savedAt: Date())
         IMaluumStore.shared.saveCAMs(snap)
         IMaluumStore.shared.markSynced()
@@ -606,6 +655,7 @@ final class IMaluumClient {
         let (data, _) = try await authedGet(url)
         let html = String(decoding: data, as: UTF8.self)
         let exams = Self.parseFinalExamHTML(html)
+        Self.logTableParse("final-exam", html: html, parsedCount: exams.count)
         let snap = IMaluumExamSnapshot(exams: exams, savedAt: Date())
         IMaluumStore.shared.saveExams(snap)
         IMaluumStore.shared.markSynced()
@@ -624,10 +674,17 @@ final class IMaluumClient {
         }
         let (data, _) = try await authedGet(url)
         let html = String(decoding: data, as: UTF8.self)
-        let snap = try Self.parseResultHTML(html, fallbackTerm: term)
-        IMaluumStore.shared.saveResult(snap, isDefault: term == nil)
-        IMaluumStore.shared.markSynced()
-        return snap
+        let hasMarker = html.contains("window.__RESULT__")
+        do {
+            let snap = try Self.parseResultHTML(html, fallbackTerm: term)
+            DevLog.add(.imaluum, "result: marker=\(hasMarker) subjects=\(snap.subjects.count) terms=\(snap.allSem.count) cur=\(snap.current.label)", ok: true)
+            IMaluumStore.shared.saveResult(snap, isDefault: term == nil)
+            IMaluumStore.shared.markSynced()
+            return snap
+        } catch {
+            DevLog.add(.imaluum, "result: failed marker=\(hasMarker) title=\(Self.pageTitle(html)) err=\(error.localizedDescription)", ok: false)
+            throw error
+        }
     }
 
     // MARK: 5. MyMahallah
@@ -637,6 +694,7 @@ final class IMaluumClient {
         let (data, _) = try await authedGet(url)
         let html = String(decoding: data, as: UTF8.self)
         let records = Self.parseMahallahHTML(html)
+        Self.logTableParse("mahallah", html: html, parsedCount: records.count)
         let snap = IMaluumMahallahSnapshot(records: records, savedAt: Date())
         IMaluumStore.shared.saveMahallah(snap)
         IMaluumStore.shared.markSynced()
@@ -650,6 +708,7 @@ final class IMaluumClient {
         let (data, resp) = try await authedGet(url, headers: ["Accept": "application/pdf,*/*"])
         let ct = (resp.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
         let isPDFMagic = data.prefix(4) == Data([0x25, 0x50, 0x44, 0x46]) // %PDF
+        DevLog.add(.imaluum, "finance: bytes=\(data.count) ct=\(ct) pdfMagic=\(isPDFMagic)", ok: ct.contains("pdf") || isPDFMagic)
         guard ct.contains("pdf") || isPDFMagic else {
             throw IMaluumError.notPDF
         }
@@ -666,25 +725,37 @@ final class IMaluumClient {
         if !isAuthenticated && IMaluumStore.shared.mode == .autoLogin {
             do { try await ensureSession(force: false) }
             catch {
+                DevLog.add(.imaluum, "syncAll: login failed \(error.localizedDescription)", ok: false)
                 if !quiet { updateFailureBanner(error) }
                 return false
             }
         }
-        guard isAuthenticated else { return false }
+        guard isAuthenticated else {
+            DevLog.add(.imaluum, "syncAll: skipped (not authenticated)", ok: false)
+            return false
+        }
 
         var anyOK = false
-        if (try? await fetchSchedule(term: nil)) != nil { anyOK = true }
-        if (try? await fetchCAMs()) != nil { anyOK = true }
-        if (try? await fetchFinalExam()) != nil { anyOK = true }
-        if (try? await fetchResult(term: nil)) != nil { anyOK = true }
-        if (try? await fetchMahallah()) != nil { anyOK = true }
-        if (try? await fetchFinancePDF()) != nil { anyOK = true }
+        let pause: UInt64 = 500_000_000
+        do { _ = try await fetchSchedule(term: nil); anyOK = true } catch { DevLog.add(.imaluum, "syncAll schedule err: \(error.localizedDescription)", ok: false) }
+        try? await Task.sleep(nanoseconds: pause)
+        do { _ = try await fetchCAMs(); anyOK = true } catch { DevLog.add(.imaluum, "syncAll cam err: \(error.localizedDescription)", ok: false) }
+        try? await Task.sleep(nanoseconds: pause)
+        do { _ = try await fetchFinalExam(); anyOK = true } catch { DevLog.add(.imaluum, "syncAll final-exam err: \(error.localizedDescription)", ok: false) }
+        try? await Task.sleep(nanoseconds: pause)
+        do { _ = try await fetchResult(term: nil); anyOK = true } catch { DevLog.add(.imaluum, "syncAll result err: \(error.localizedDescription)", ok: false) }
+        try? await Task.sleep(nanoseconds: pause)
+        do { _ = try await fetchMahallah(); anyOK = true } catch { DevLog.add(.imaluum, "syncAll mahallah err: \(error.localizedDescription)", ok: false) }
+        try? await Task.sleep(nanoseconds: pause)
+        do { _ = try await fetchFinancePDF(); anyOK = true } catch { DevLog.add(.imaluum, "syncAll finance err: \(error.localizedDescription)", ok: false) }
         return anyOK
     }
 
     func updateFailureBanner(_ error: Error) {
         if !OfflineNet.shared.online {
             IMaluumStore.shared.bannerMessage = "Offline · showing last saved iMa'luum info"
+        } else if case IMaluumError.rateLimited = error {
+            IMaluumStore.shared.bannerMessage = "iMa'luum rate-limited (HTTP 429) · wait a moment"
         } else if case IMaluumError.badCredentials = error {
             IMaluumStore.shared.bannerMessage = "Unable to sign in (wrong password) · showing last saved info"
         } else if case IMaluumError.parseFailed(let msg) = error {
@@ -981,6 +1052,22 @@ final class IMaluumClient {
 
     // MARK: - Tiny HTML / JS extractors
 
+    private static func pageTitle(_ html: String) -> String {
+        cleanHTML(firstMatch(#"<title\b[^>]*>(.*?)</title>"#, in: html, group: 1) ?? "")
+    }
+
+    private static func logTableParse(_ tag: String, html: String, parsedCount: Int) {
+        let tables = allMatches(#"<table\b[^>]*>(.*?)</table>"#, in: html)
+        let rows = dataTableRows(in: html)
+        let hasTbody = html.lowercased().contains("<tbody")
+        if parsedCount > 0 {
+            DevLog.add(.imaluum, "\(tag): parsed=\(parsedCount) tables=\(tables.count) rows=\(rows.count) tbody=\(hasTbody) len=\(html.count)", ok: true)
+        } else {
+            let sample = tables.first.map { String(cleanHTML($0[1]).prefix(160)) } ?? String(cleanHTML(html).prefix(160))
+            DevLog.add(.imaluum, "\(tag): parsed=0 tables=\(tables.count) rows=\(rows.count) tbody=\(hasTbody) len=\(html.count) title=\(pageTitle(html)) sample=\(sample)", ok: false)
+        }
+    }
+
     private static func extractAttr(_ name: String, in html: String) -> String? {
         firstMatch(#"\b\#(name)\s*=\s*["']([^"']*)["']"#, in: html, group: 1)
     }
@@ -1024,10 +1111,44 @@ final class IMaluumClient {
         }
     }
 
-    /// Extracts a balanced JSON `{...}` object assigned after a marker like `window.__RESULT__`.
+    /// Extracts a balanced JSON `{...}` object assigned after a marker like `window.__RESULT__`,
+    /// supporting both direct object literals and `JSON.parse("...")`.
     private static func extractJSObject(after marker: String, in html: String) -> String? {
         guard let markerRange = html.range(of: marker) else { return nil }
-        guard let braceStart = html[markerRange.upperBound...].firstIndex(of: "{") else { return nil }
+        let after = html[markerRange.upperBound...]
+        let trimmed = after.drop(while: { $0.isWhitespace || $0 == "=" })
+
+        // Support window.__RESULT__ = JSON.parse("...") or JSON.parse('...')
+        if trimmed.hasPrefix("JSON.parse(") {
+            let inside = trimmed.dropFirst("JSON.parse(".count).drop(while: { $0.isWhitespace })
+            guard let quote = inside.first, quote == "\"" || quote == "'" else { return nil }
+            var raw = ""
+            var escaped = false
+            var idx = inside.index(after: inside.startIndex)
+            while idx < inside.endIndex {
+                let ch = inside[idx]
+                if escaped {
+                    raw.append("\\")
+                    raw.append(ch)
+                    escaped = false
+                } else if ch == "\\" {
+                    escaped = true
+                } else if ch == quote {
+                    break
+                } else {
+                    raw.append(ch)
+                }
+                idx = inside.index(after: idx)
+            }
+            let wrapped = "\"\(raw)\""
+            if let data = wrapped.data(using: .utf8),
+               let decoded = try? JSONDecoder().decode(String.self, from: data) {
+                return decoded
+            }
+            return raw
+        }
+
+        guard let braceStart = trimmed.firstIndex(of: "{") else { return nil }
         var depth = 0
         var inString = false
         var escaped = false

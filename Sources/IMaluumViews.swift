@@ -31,6 +31,8 @@ struct IMaluumStatusBanner: View {
 
 struct IMaluumLinkView: View {
     @ObservedObject private var store = IMaluumStore.shared
+    @EnvironmentObject var app: AppState
+    @AppStorage(DevMode.key) private var devOn = false
     @State private var chosenMode: IMaluumMode = IMaluumStore.shared.mode == .oneTime ? .oneTime : .autoLogin
     @State private var matric = ""
     @State private var password = ""
@@ -177,6 +179,10 @@ struct IMaluumLinkView: View {
                         .foregroundColor(Theme.muted)
                 }
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading).glowCard()
+
+                if devOn && DevMode.allowed(app.site?.fullname) {
+                    DevLogCard(channel: .imaluum)
+                }
             }
             .padding(16)
         }
@@ -420,7 +426,10 @@ struct IMaluumCAMView: View {
             }
         }
         .refreshable { await refresh(force: true) }
-        .task { await refresh(force: false) }
+        .task {
+            if let d = store.cams?.savedAt, Date().timeIntervalSince(d) < 45 { return }
+            await refresh(force: false)
+        }
     }
 
     private func camCourseCard(_ c: IMaluumCAMCourse) -> some View {
@@ -553,7 +562,10 @@ struct IMaluumFinalExamView: View {
             }
         }
         .refreshable { await refresh() }
-        .task { await refresh() }
+        .task {
+            if let d = store.exams?.savedAt, Date().timeIntervalSince(d) < 45 { return }
+            await refresh()
+        }
     }
 
     private func examCard(_ e: IMaluumExamItem) -> some View {
@@ -741,6 +753,7 @@ struct IMaluumResultView: View {
         .refreshable { await load(term: selectedTerm) }
         .task {
             snapshot = store.defaultResult
+            if let d = store.defaultResult?.savedAt, Date().timeIntervalSince(d) < 45 { return }
             await load(term: nil)
         }
     }
@@ -889,7 +902,10 @@ struct IMaluumMahallahView: View {
             }
         }
         .refreshable { await refresh() }
-        .task { await refresh() }
+        .task {
+            if let d = store.mahallah?.savedAt, Date().timeIntervalSince(d) < 45 { return }
+            await refresh()
+        }
     }
 
     private func mahallahCard(_ r: IMaluumMahallahRecord) -> some View {
@@ -1010,7 +1026,10 @@ struct IMaluumFinanceView: View {
                 .disabled(loading || store.mode != .autoLogin)
             }
         }
-        .task { await refresh() }
+        .task {
+            if store.hasFinancePDF, let d = store.financePDFUpdatedAt, Date().timeIntervalSince(d) < 45 { return }
+            await refresh()
+        }
     }
 
     private func refresh() async {

@@ -235,6 +235,7 @@ struct TimetableView: View {
         .refreshable { await refresh(term: selectedTerm) }
         .task {
             viewedSnapshot = imaluum.defaultSchedule
+            if let d = imaluum.defaultSchedule?.savedAt, Date().timeIntervalSince(d) < 45 { return }
             await refresh(term: nil)
         }
         .sheet(item: $selected) { c in
