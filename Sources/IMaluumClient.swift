@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import JavaScriptCore
 
 // MARK: - iMa'luum Integration (https://imaluum.iium.edu.my)
 //
@@ -166,9 +167,11 @@ private struct LossyString: Decodable {
     let value: String
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
-        if let s = try? c.decode(String.self) { value = s }
+        if c.decodeNil() { value = "" }
+        else if let s = try? c.decode(String.self) { value = s }
         else if let i = try? c.decode(Int.self) { value = String(i) }
         else if let d = try? c.decode(Double.self) { value = String(d) }
+        else if let b = try? c.decode(Bool.self) { value = b ? "true" : "false" }
         else { value = "" }
     }
 }
@@ -682,7 +685,7 @@ final class IMaluumClient {
             IMaluumStore.shared.markSynced()
             return snap
         } catch {
-            DevLog.add(.imaluum, "result: failed marker=\(hasMarker) title=\(Self.pageTitle(html)) err=\(error.localizedDescription)", ok: false)
+            DevLog.add(.imaluum, "result: failed marker=\(hasMarker) title=\(Self.pageTitle(html)) err=\(String(describing: error))", ok: false)
             throw error
         }
     }
@@ -985,11 +988,41 @@ final class IMaluumClient {
     }
     private struct RawResultBlock: Decodable {
         let msg: LossyString?
+
+        private enum CodingKeys: String, CodingKey { case msg }
+
+        init(from decoder: Decoder) throws {
+            if let s = try? decoder.singleValueContainer().decode(String.self) {
+                msg = nil
+                _ = s
+                self.fallback = s
+            } else if let c = try? decoder.container(keyedBy: CodingKeys.self) {
+                msg = try? c.decode(LossyString.self, forKey: .msg)
+                self.fallback = nil
+            } else {
+                msg = nil
+                self.fallback = nil
+            }
+        }
+        let fallback: String?
+        var text: String { msg?.value ?? fallback ?? "" }
     }
 
     static func parseResultHTML(_ html: String, fallbackTerm: IMaluumTerm?) throws -> IMaluumResultSnapshot {
-        guard let jsonStr = extractJSObject(after: "window.__RESULT__", in: html),
-              let jsonData = jsonStr.data(using: .utf8) else {
+        guard let jsExpr = extractJSObject(after: "window.__RESULT__", in: html) else {
+            throw IMaluumError.parseFailed("Couldn't read result data from iMa'luum.")
+        }
+        // Laravel Blade may emit a JS object literal (unquoted keys / trailing commas), so normalize via JavaScriptCore
+        let strictJSON: String
+        if let ctx = JSContext(),
+           let val = ctx.evaluateScript("JSON.stringify(\(jsExpr))"),
+           !val.isUndefined, !val.isNull,
+           let s = val.toString(), s.first == "{" {
+            strictJSON = s
+        } else {
+            strictJSON = jsExpr
+        }
+        guard let jsonData = strictJSON.data(using: .utf8) else {
             throw IMaluumError.parseFailed("Couldn't read result data from iMa'luum.")
         }
         let payload = try JSONDecoder().decode(RawResultPayload.self, from: jsonData)
@@ -1021,7 +1054,7 @@ final class IMaluumClient {
             )
         }
         let blocks = (payload.data?.block ?? []).compactMap { b -> String? in
-            let m = (b.msg?.value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let m = b.text.trimmingCharacters(in: .whitespacesAndNewlines)
             return m.isEmpty ? nil : m
         }
         return IMaluumResultSnapshot(
