@@ -20,7 +20,7 @@ final class ToolPresenter: ObservableObject {
     weak var nav: UINavigationController?
 
     func open(_ t: DailyTool) { withAnimation(.easeOut(duration: 0.28)) { target = .tool(t) } }
-    func open(_ t: IMaluumTool) { withAnimation(.easeOut(duration: 0.28)) { target = .imaluum(t) } }
+    func openIMaluum(_ t: IMaluumTool) { withAnimation(.easeOut(duration: 0.28)) { target = .imaluum(t) } }
     func openIMaluumLink() { withAnimation(.easeOut(duration: 0.28)) { target = .imaluumLink } }
     func close() { withAnimation(.easeOut(duration: 0.25)) { target = nil } }
 }

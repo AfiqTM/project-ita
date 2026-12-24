@@ -126,7 +126,7 @@ struct DailyToolsRow: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(IMaluumTool.allCases) { tool in
-                        Button { ToolPresenter.shared.open(tool) } label: {
+                        Button { ToolPresenter.shared.openIMaluum(tool) } label: {
                             IMaluumToolTile(tool: tool, width: tileWidth)
                         }
                         .buttonStyle(.plain)
