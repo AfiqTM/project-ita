@@ -666,41 +666,41 @@ struct IMaluumFinalExamView: View {
                 }()
 
                 Text("\(days)")
-                    .font(.system(size: 80, weight: .bold))
+                    .font(Theme.font(.largeTitle).weight(.bold))
                     .foregroundColor(Theme.accent)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(headline)
-                        .font(.system(size: 18, weight: .regular))
+                        .font(Theme.font(.subheadline).weight(.semibold))
                         .foregroundColor(Theme.txt)
                     Text("\(entries.count) paper\(entries.count == 1 ? "" : "s")")
-                        .font(.system(size: 13))
+                        .font(Theme.font(.caption))
                         .foregroundColor(Theme.muted)
                 }
             } else {
                 Text("\(entries.count)")
-                    .font(.system(size: 64, weight: .bold))
+                    .font(Theme.font(.largeTitle).weight(.bold))
                     .foregroundColor(Theme.accent)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(hasAnyParsedDate ? "all exams completed" : "paper\(entries.count == 1 ? "" : "s") scheduled")
-                        .font(.system(size: 18, weight: .regular))
+                        .font(Theme.font(.subheadline).weight(.semibold))
                         .foregroundColor(Theme.txt)
                     if hasAnyParsedDate {
                         Text("\(entries.count) paper\(entries.count == 1 ? "" : "s")")
-                            .font(.system(size: 13))
+                            .font(Theme.font(.caption))
                             .foregroundColor(Theme.muted)
                     }
                 }
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 4)
     }
 
     private func calendarDays(for entries: [ParsedExamEntry]) -> (days: [Date], examDays: Set<Date>)? {
@@ -729,19 +729,19 @@ struct IMaluumFinalExamView: View {
                 let num = cal.component(.day, from: d)
                 if isExam {
                     Text("\(num)")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(Theme.font(.footnote).weight(.bold))
                         .foregroundColor(Theme.onAccent)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 42)
+                        .frame(height: 36)
                         .background(Theme.accent)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 } else {
                     Text("\(num)")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(Theme.font(.footnote).weight(.bold))
                         .foregroundColor(Theme.muted)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 42)
-                        .glowCard(radius: 10)
+                        .frame(height: 36)
+                        .glowCard(radius: 9)
                 }
             }
         }
@@ -760,12 +760,12 @@ struct IMaluumFinalExamView: View {
                         .frame(width: 2)
                     if !connector.label.isEmpty {
                         Text(connector.label)
-                            .font(.system(size: 12))
+                            .font(Theme.font(.caption))
                             .foregroundColor(Theme.muted)
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, 28)
+                .padding(.leading, 24)
                 .frame(height: connector.height)
 
                 examTicketCard(entry)
@@ -774,17 +774,17 @@ struct IMaluumFinalExamView: View {
     }
 
     private func connectorSpec(idx: Int, prevDate: Date?, currentDate: Date?, cal: Calendar) -> (height: CGFloat, label: String) {
-        if idx == 0 { return (32, "") }
+        if idx == 0 { return (24, "") }
         guard let prev = prevDate, let curr = currentDate,
               let diff = cal.dateComponents([.day], from: prev, to: curr).day else {
-            return (28, "")
+            return (22, "")
         }
-        if diff <= 0 { return (24, "Same day") }
-        if diff == 1 { return (32, "Next day") }
-        if diff == 2 { return (36, "2 days later") }
-        if diff == 3 { return (44, "3 days later") }
-        if diff == 7 { return (68, "After a week") }
-        return (min(80, CGFloat(24 + diff * 8)), "\(diff) days later")
+        if diff <= 0 { return (20, "Same day") }
+        if diff == 1 { return (26, "Next day") }
+        if diff == 2 { return (30, "2 days later") }
+        if diff == 3 { return (36, "3 days later") }
+        if diff == 7 { return (54, "After a week") }
+        return (min(64, CGFloat(20 + diff * 6)), "\(diff) days later")
     }
 
     @ViewBuilder
@@ -798,22 +798,22 @@ struct IMaluumFinalExamView: View {
                 Image(systemName: "sun.max")
                 Text("9:00 AM")
             }
-            .font(.system(size: 13))
+            .font(Theme.font(.footnote))
             .foregroundColor(Theme.txt)
         } else if up == "PM" {
             HStack(spacing: 5) {
                 Image(systemName: "circle.lefthalf.filled")
                 Text("2:30 PM")
             }
-            .font(.system(size: 13))
+            .font(Theme.font(.footnote))
             .foregroundColor(Theme.txt)
         } else if trimmed.rangeOfCharacter(from: .decimalDigits) != nil {
             Text(trimmed)
-                .font(.system(size: 13))
+                .font(Theme.font(.footnote))
                 .foregroundColor(Theme.txt)
         } else {
             Text("Time unclear (“\(trimmed)”), please check")
-                .font(.system(size: 13))
+                .font(Theme.font(.footnote))
                 .foregroundColor(Theme.txt)
         }
     }
@@ -826,13 +826,13 @@ struct IMaluumFinalExamView: View {
             .joined(separator: " · ")
 
         return HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(entry.formattedDate)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(Theme.font(.caption).weight(.bold))
                     .foregroundColor(Theme.accent)
 
                 Text(TimetableText.normalCase(e.name))
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(Theme.font(.subheadline).weight(.semibold))
                     .foregroundColor(Theme.txt)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -840,7 +840,7 @@ struct IMaluumFinalExamView: View {
 
                 if !meta.isEmpty {
                     Text(meta)
-                        .font(.system(size: 12))
+                        .font(Theme.font(.caption))
                         .foregroundColor(Theme.muted)
                 }
             }
@@ -850,14 +850,14 @@ struct IMaluumFinalExamView: View {
             if !e.seat.isEmpty && e.seat != "-" {
                 VStack(spacing: 0) {
                     Text("Seat")
-                        .font(.system(size: 12))
+                        .font(Theme.font(.caption2))
                     Text(e.seat)
-                        .font(.system(size: 30, weight: .bold))
+                        .font(Theme.font(.title2).weight(.bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
                 }
                 .foregroundColor(Theme.onAccent)
-                .frame(width: 82)
+                .frame(width: 72)
                 .frame(maxHeight: .infinity)
                 .background(Theme.accent)
                 .overlay(alignment: .leading) {
@@ -868,8 +868,8 @@ struct IMaluumFinalExamView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .glowCard(radius: 16)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .glowCard(radius: 14)
     }
 
     private func refresh() async {
@@ -949,17 +949,17 @@ struct IMaluumResultView: View {
                                 ForEach(other) { s in
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(TimetableText.normalCase(s.title))
-                                            .font(.system(size: 13, weight: .semibold))
+                                            .font(Theme.font(.footnote).weight(.semibold))
                                             .foregroundColor(Theme.txt)
                                             .lineLimit(2)
                                         Text(nonGradedLabel(for: s))
-                                            .font(.system(size: 12))
+                                            .font(Theme.font(.caption))
                                             .foregroundColor(Theme.muted)
                                     }
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 12)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .glowCard(radius: 20)
+                                    .glowCard(radius: 14)
                                 }
                             }
                         }
@@ -1076,7 +1076,7 @@ struct IMaluumResultView: View {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 10, weight: .semibold))
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(Theme.font(.caption).weight(.semibold))
             .foregroundColor(Theme.accent)
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -1091,34 +1091,34 @@ struct IMaluumResultView: View {
         let semCredits = formatCredits(s.totalHours)
         let totalCredits = formatCredits(s.cumulativeHours)
 
-        return HStack(alignment: .center, spacing: 22) {
+        return HStack(alignment: .center, spacing: 18) {
             ZStack {
                 Circle()
-                    .stroke(Theme.line, lineWidth: 10)
+                    .stroke(Theme.line, lineWidth: 8)
                 Circle()
                     .trim(from: 0, to: gpaRatio)
-                    .stroke(Theme.accent, style: StrokeStyle(lineWidth: 10, lineCap: .butt))
+                    .stroke(Theme.accent, style: StrokeStyle(lineWidth: 8, lineCap: .butt))
                     .rotationEffect(.degrees(-90))
                 VStack(spacing: 2) {
                     Text(s.gpa.isEmpty ? "-" : s.gpa)
-                        .font(.system(size: 38, weight: .bold))
+                        .font(Theme.font(.title).weight(.bold))
                         .foregroundColor(Theme.txt)
                         .minimumScaleFactor(0.7)
                         .lineLimit(1)
                     Text("GPA out of 4")
-                        .font(.system(size: 12))
+                        .font(Theme.font(.caption2))
                         .foregroundColor(Theme.muted)
                 }
             }
-            .frame(width: 148, height: 148)
+            .frame(width: 118, height: 118)
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("CGPA")
-                        .font(.system(size: 12))
+                        .font(Theme.font(.caption2))
                         .foregroundColor(Theme.muted)
                     Text(s.cgpa.isEmpty ? "-" : s.cgpa)
-                        .font(.system(size: 32, weight: .bold))
+                        .font(Theme.font(.title2).weight(.bold))
                         .foregroundColor(Theme.accent)
                         .minimumScaleFactor(0.7)
                         .lineLimit(1)
@@ -1133,30 +1133,29 @@ struct IMaluumResultView: View {
                             Text("\(totalCredits) credits in total")
                         }
                     }
-                    .font(.system(size: 12))
+                    .font(Theme.font(.caption))
                     .foregroundColor(Theme.muted)
                 }
 
                 if !s.status.isEmpty {
                     Text(displayStatus(s.status))
-                        .font(.system(size: 13, weight: .bold))
+                        .font(Theme.font(.caption).weight(.bold))
                         .foregroundColor(Theme.accent)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 3)
                         .overlay(Capsule().stroke(Theme.accent, lineWidth: 1))
                 }
 
                 if !s.remark.isEmpty && s.remark != "-" {
                     Text(s.remark)
-                        .font(.system(size: 11))
+                        .font(Theme.font(.caption2))
                         .foregroundColor(Theme.muted)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 16)
-        .glowCard(radius: 24)
+        .padding(14)
+        .glowCard(radius: 14)
     }
 
     private func gradedListCard(_ graded: [IMaluumResultSubject]) -> some View {
@@ -1169,22 +1168,23 @@ struct IMaluumResultView: View {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(TimetableText.normalCase(s.title))
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(Theme.font(.subheadline).weight(.semibold))
                             .foregroundColor(Theme.txt)
                             .lineLimit(1)
                         Text(subtitle)
-                            .font(.system(size: 12))
+                            .font(Theme.font(.caption))
                             .foregroundColor(Theme.muted)
                     }
                     Spacer(minLength: 8)
                     Text(s.grade)
-                        .font(.system(size: 16, weight: .bold))
-                        .frame(width: 44, height: 34)
+                        .font(Theme.font(.subheadline).weight(.bold))
+                        .frame(width: 40, height: 30)
                         .background(colors.bg)
                         .foregroundColor(colors.fg)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
-                .frame(minHeight: 59)
+                .padding(.vertical, 8)
+                .frame(minHeight: 52)
                 .overlay(alignment: .top) {
                     if idx > 0 {
                         Rectangle().fill(Theme.softLine).frame(height: 1)
@@ -1192,9 +1192,9 @@ struct IMaluumResultView: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
         .padding(.vertical, 2)
-        .glowCard(radius: 24)
+        .glowCard(radius: 14)
     }
 
     private func load(term: IMaluumTerm?) async {
