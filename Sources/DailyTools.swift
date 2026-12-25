@@ -80,8 +80,20 @@ final class DailyToolStore: ObservableObject {
 
 private struct ToolSlot: Identifiable { let id: Int }
 
+private extension View {
+    @ViewBuilder func unclippedScroll() -> some View {
+        if #available(iOS 17.0, *) {
+            self.scrollClipDisabled()
+        } else {
+            self.padding(.vertical, 16)
+                .padding(.vertical, -16)
+        }
+    }
+}
+
 struct DailyToolsRow: View {
     @ObservedObject private var imaluum = IMaluumStore.shared
+    @ObservedObject private var timetable = TimetableManager.shared
 
     /// Width of one tile so 3 fit cleanly in one row with the 4th slightly peeking in
     private var tileWidth: CGFloat {
@@ -89,6 +101,38 @@ struct DailyToolsRow: View {
         let available = max(260, screenW - 32)   // matches 16 pt horizontal page padding
         // 3 tiles + 2 gaps (10 pt each) + ~20 pt peek of the 4th tile
         return floor((available - 20 - 20) / 3)
+    }
+
+    private func subtitle(for tool: IMaluumTool) -> String {
+        switch tool {
+        case .timetable:
+            if let t = imaluum.defaultSchedule?.timetable ?? timetable.data {
+                return "\(t.codes.count) subject\(t.codes.count == 1 ? "" : "s")"
+            }
+            return "Schedule"
+        case .cams:
+            if let c = imaluum.cams?.courses, !c.isEmpty {
+                return "\(c.count) course\(c.count == 1 ? "" : "s")"
+            }
+            return "Carry marks"
+        case .finalExam:
+            if let e = imaluum.exams?.exams, !e.isEmpty {
+                return "\(e.count) paper\(e.count == 1 ? "" : "s")"
+            }
+            return "Schedule"
+        case .result:
+            if let gpa = imaluum.defaultResult?.summary?.gpa, !gpa.isEmpty {
+                return "GPA \(gpa)"
+            }
+            return "Grades"
+        case .mahallah:
+            if let m = imaluum.mahallah?.records.first {
+                return m.room.isEmpty ? m.mahallah : "Room \(m.room)"
+            }
+            return "Hostel"
+        case .finance:
+            return imaluum.hasFinancePDF ? "Statement PDF" : "Statement"
+        }
     }
 
     var body: some View {
@@ -127,57 +171,23 @@ struct DailyToolsRow: View {
                 HStack(spacing: 10) {
                     ForEach(IMaluumTool.allCases) { tool in
                         Button { ToolPresenter.shared.openIMaluum(tool) } label: {
-                            IMaluumToolTile(tool: tool, width: tileWidth)
+                            IMaluumToolTile(tool: tool, subtitle: subtitle(for: tool), width: tileWidth)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 24)
             }
+            .unclippedScroll()
             .padding(.horizontal, -16)
-            .padding(.vertical, -24)
         }
     }
 }
 
 private struct IMaluumToolTile: View {
     let tool: IMaluumTool
+    let subtitle: String
     let width: CGFloat
-    @ObservedObject private var imaluum = IMaluumStore.shared
-    @ObservedObject private var timetable = TimetableManager.shared
-
-    private var subtitle: String {
-        switch tool {
-        case .timetable:
-            if let t = imaluum.defaultSchedule?.timetable ?? timetable.data {
-                return "\(t.codes.count) subject\(t.codes.count == 1 ? "" : "s")"
-            }
-            return "Schedule"
-        case .cams:
-            if let c = imaluum.cams?.courses, !c.isEmpty {
-                return "\(c.count) course\(c.count == 1 ? "" : "s")"
-            }
-            return "Carry marks"
-        case .finalExam:
-            if let e = imaluum.exams?.exams, !e.isEmpty {
-                return "\(e.count) paper\(e.count == 1 ? "" : "s")"
-            }
-            return "Schedule"
-        case .result:
-            if let gpa = imaluum.defaultResult?.summary?.gpa, !gpa.isEmpty {
-                return "GPA \(gpa)"
-            }
-            return "Grades"
-        case .mahallah:
-            if let m = imaluum.mahallah?.records.first {
-                return m.room.isEmpty ? m.mahallah : "Room \(m.room)"
-            }
-            return "Hostel"
-        case .finance:
-            return imaluum.hasFinancePDF ? "Statement PDF" : "Statement"
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -200,8 +210,15 @@ private struct IMaluumToolTile: View {
         }
         .padding(11)
         .frame(width: width, height: 92, alignment: .leading)
-        .glowCard(radius: 14)
-        .contentShape(Rectangle())
+        .background {
+            Color.clear
+                .frame(width: width, height: 92)
+                .glowCard(radius: 14)
+                .padding(32)
+                .drawingGroup()
+                .allowsHitTesting(false)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: Theme.cardRadius(14), style: .continuous))
     }
 }
 
