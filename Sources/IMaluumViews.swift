@@ -1345,8 +1345,10 @@ struct IMaluumMahallahView: View {
                         emptyCard(icon: "building.2", title: "No mahallah records",
                                   detail: "No mahallah placement records were found on iMa'luum.")
                     } else {
-                        ForEach(snap.records) { rec in
-                            mahallahCard(rec)
+                        VStack(spacing: 24) {
+                            ForEach(snap.records) { rec in
+                                mahallahCard(rec)
+                            }
                         }
                     }
                 } else if loading {
@@ -1378,49 +1380,78 @@ struct IMaluumMahallahView: View {
     }
 
     private func mahallahCard(_ r: IMaluumMahallahRecord) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(r.mahallah)
-                        .font(Theme.font(.headline))
-                        .foregroundColor(Theme.txt)
-                    if !r.semYear.isEmpty {
-                        Text(r.semYear)
-                            .font(Theme.font(.caption))
-                            .foregroundColor(Theme.accent)
+        let hasCheckin = !r.checkinDate.isEmpty && r.checkinDate != "-"
+        let hasCheckout = !r.checkoutDate.isEmpty && r.checkoutDate != "-"
+
+        return VStack(spacing: 14) {
+            VStack(spacing: 6) {
+                Text(TimetableText.normalCase(r.mahallah))
+                    .font(Theme.font(.title).weight(.bold))
+                    .foregroundColor(Theme.txt)
+                    .multilineTextAlignment(.center)
+                if !r.semYear.isEmpty {
+                    Text(r.semYear)
+                        .font(Theme.font(.footnote).weight(.medium))
+                        .foregroundColor(Theme.accent)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+
+            HStack(spacing: 12) {
+                statTile(value: r.block, label: "Block")
+                statTile(value: r.room, label: "Room")
+                statTile(value: r.compartment, label: "Compartment")
+            }
+
+            if hasCheckin || hasCheckout {
+                VStack(spacing: 0) {
+                    if hasCheckin {
+                        dateRow(label: "Check-in", value: r.checkinDate)
+                    }
+                    if hasCheckin && hasCheckout {
+                        Rectangle().fill(Theme.softLine).frame(height: 1)
+                    }
+                    if hasCheckout {
+                        dateRow(label: "Check-out", value: r.checkoutDate)
                     }
                 }
-                Spacer()
-                if !r.status.isEmpty {
-                    Text(r.status)
-                        .font(Theme.font(.caption2).weight(.semibold))
-                        .foregroundColor(Theme.accent)
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Theme.accent.opacity(0.16))
-                        .clipShape(Capsule())
-                }
-            }
-
-            Rectangle().fill(Theme.line).frame(height: 1)
-
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 8) {
-                infoPair("Block", r.block)
-                infoPair("Room", r.room)
-                if !r.compartment.isEmpty && r.compartment != "-" { infoPair("Compartment", r.compartment) }
-                if !r.checkinDate.isEmpty && r.checkinDate != "-" { infoPair("Check-in", r.checkinDate) }
-                if !r.checkoutDate.isEmpty && r.checkoutDate != "-" { infoPair("Check-out", r.checkoutDate) }
+                .glowCard(radius: 18)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glowCard(radius: 14)
     }
 
-    private func infoPair(_ k: String, _ v: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(k).font(Theme.font(.caption2)).foregroundColor(Theme.muted)
-            Text(v.isEmpty ? "-" : v).font(Theme.font(.footnote).weight(.semibold)).foregroundColor(Theme.txt)
+    private func statTile(value: String, label: String) -> some View {
+        VStack(spacing: 4) {
+            Text(value.isEmpty ? "-" : value)
+                .font(Theme.font(.title2).weight(.bold))
+                .foregroundColor(Theme.txt)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Text(label)
+                .font(Theme.font(.caption))
+                .foregroundColor(Theme.muted)
+                .lineLimit(1)
         }
+        .padding(.vertical, 20)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity)
+        .glowCard(radius: 18)
+    }
+
+    private func dateRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(Theme.font(.subheadline))
+                .foregroundColor(Theme.muted)
+            Spacer()
+            Text(value)
+                .font(Theme.font(.subheadline).weight(.bold))
+                .foregroundColor(Theme.txt)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
     }
 
     private func refresh() async {
