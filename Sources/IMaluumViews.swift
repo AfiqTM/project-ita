@@ -535,10 +535,6 @@ private struct IMaluumCAMCourseCard: View {
             }
         }
         .glowCard(radius: 20)
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .stroke(Theme.accent.opacity(0.22), lineWidth: 1)
-        )
     }
 
     private var headerContent: some View {
