@@ -875,6 +875,7 @@ struct NotebookBack: ViewModifier {
 /// Left-aligned 19pt bold navigation bar header next to the back button (same style as AssignmentView).
 struct LeftHeaderTitle: ViewModifier {
     let title: String
+    var subtitle: String? = nil
 
     func body(content: Content) -> some View {
         content
@@ -882,11 +883,26 @@ struct LeftHeaderTitle: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title)
-                        .font(Theme.navHeaderFont)
-                        .foregroundColor(Theme.txt)
-                        .lineLimit(1)
+                    if let subtitle, !subtitle.isEmpty {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(title)
+                                .font(Theme.navHeaderFont)
+                                .foregroundColor(Theme.txt)
+                                .lineLimit(1)
+                            Text(subtitle)
+                                .font(Theme.font(.caption))
+                                .foregroundColor(Theme.muted)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        Text(title)
+                            .font(Theme.navHeaderFont)
+                            .foregroundColor(Theme.txt)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
     }
@@ -900,7 +916,7 @@ struct FlatCard: ViewModifier {
     }
 }
 extension View {
-    func appHeader(_ title: String) -> some View { modifier(LeftHeaderTitle(title: title)) }
+    func appHeader(_ title: String, subtitle: String? = nil) -> some View { modifier(LeftHeaderTitle(title: title, subtitle: subtitle)) }
     func notebookBack(topFade: Bool = true) -> some View { modifier(NotebookBack(topFade: topFade)) }
     func topNavFade(_ enabled: Bool = true) -> some View { modifier(TopNavFade(enabled: enabled)) }
     func flatCard(radius: CGFloat = 14) -> some View { modifier(FlatCard(radius: radius)) }

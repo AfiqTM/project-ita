@@ -221,7 +221,7 @@ struct TimetableView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .appHeader("Class Timetable")
+        .appHeader("Class Timetable", subtitle: imaluumLoadedSubtitle(viewedSnapshot?.savedAt ?? imaluum.defaultSchedule?.savedAt ?? store.data?.updated))
         .notebookBack()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {

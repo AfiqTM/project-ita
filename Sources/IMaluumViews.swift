@@ -384,6 +384,11 @@ struct IMaluumLinkView: View {
 
 // MARK: - 2. CAMs (Continuous Assessment Marks)
 
+func imaluumLoadedSubtitle(_ date: Date?) -> String? {
+    guard let date else { return nil }
+    return "Loaded \(date.formatted(date: .abbreviated, time: .shortened))"
+}
+
 struct IMaluumCAMView: View {
     @ObservedObject private var store = IMaluumStore.shared
     @State private var loading = false
@@ -400,10 +405,9 @@ struct IMaluumCAMView: View {
                                   detail: "Continuous assessment marks will appear here once lecturers publish them on iMa'luum.")
                     } else {
                         ForEach(snap.courses) { course in
-                            camCourseCard(course)
+                            IMaluumCAMCourseCard(course: course)
                         }
                     }
-                    updatedFooter(snap.savedAt)
                 } else if loading {
                     loadingView("Loading CAMs…")
                 } else {
@@ -414,7 +418,7 @@ struct IMaluumCAMView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .appHeader("CAMs")
+        .appHeader("CAMs", subtitle: imaluumLoadedSubtitle(store.cams?.savedAt))
         .notebookBack()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -430,73 +434,6 @@ struct IMaluumCAMView: View {
             if let d = store.cams?.savedAt, Date().timeIntervalSince(d) < 45 { return }
             await refresh(force: false)
         }
-    }
-
-    private func camCourseCard(_ c: IMaluumCAMCourse) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(c.code)
-                            .font(Theme.font(.caption).weight(.bold))
-                            .foregroundColor(Theme.accent)
-                        if !c.section.isEmpty {
-                            Text("· Sec \(c.section)")
-                                .font(Theme.font(.caption))
-                                .foregroundColor(Theme.muted)
-                        }
-                        if !c.creditHour.isEmpty {
-                            Text("· \(c.creditHour) chr")
-                                .font(Theme.font(.caption))
-                                .foregroundColor(Theme.muted)
-                        }
-                    }
-                    Text(TimetableText.normalCase(c.name))
-                        .font(Theme.font(.subheadline).weight(.semibold))
-                        .foregroundColor(Theme.txt)
-                }
-                Spacer(minLength: 8)
-                if !c.carryMark.isEmpty {
-                    VStack(alignment: .trailing, spacing: 1) {
-                        Text(c.carryMark)
-                            .font(Theme.font(.headline).weight(.bold))
-                            .foregroundColor(Theme.accent)
-                        Text("Carry mark")
-                            .font(Theme.font(.caption2))
-                            .foregroundColor(Theme.muted)
-                    }
-                }
-            }
-            .padding(14)
-
-            if !c.items.isEmpty {
-                Rectangle().fill(Theme.line).frame(height: 1)
-                VStack(spacing: 0) {
-                    ForEach(Array(c.items.enumerated()), id: \.element.id) { idx, item in
-                        HStack(alignment: .center, spacing: 10) {
-                            Text(item.name)
-                                .font(Theme.font(.footnote))
-                                .foregroundColor(Theme.txt)
-                                .multilineTextAlignment(.leading)
-                            Spacer(minLength: 8)
-                            VStack(alignment: .trailing, spacing: 1) {
-                                Text(item.actualScore.isEmpty ? "-" : item.actualScore)
-                                    .font(Theme.font(.footnote).weight(.semibold))
-                                    .foregroundColor(Theme.txt)
-                                if !item.markingScore.isEmpty {
-                                    Text("Mark: \(item.markingScore)")
-                                        .font(Theme.font(.caption2))
-                                        .foregroundColor(Theme.muted)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 14).padding(.vertical, 10)
-                        .overlay(Rectangle().fill(Theme.line).frame(height: idx < c.items.count - 1 ? 1 : 0), alignment: .bottom)
-                    }
-                }
-            }
-        }
-        .glowCard(radius: 14)
     }
 
     private func refresh(force: Bool) async {
@@ -515,6 +452,184 @@ struct IMaluumCAMView: View {
             IMaluumClient.shared.updateFailureBanner(error)
             banner = store.bannerMessage
         }
+    }
+}
+
+private struct IMaluumCAMCourseCard: View {
+    let course: IMaluumCAMCourse
+    @State private var expanded = true
+
+    private var parsedCarry: (earned: Double, total: Double)? {
+        let cleaned = course.carryMark
+            .replacingOccurrences(of: "%", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+
+        if cleaned.contains("/") {
+            let parts = cleaned.split(separator: "/").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard parts.count == 2,
+                  let earned = Double(parts[0]),
+                  let total = Double(parts[1]),
+                  total > 0 else { return nil }
+            return (earned, total)
+        }
+
+        if let earned = Double(cleaned) {
+            let summedMax = course.items.reduce(0.0) { acc, item in
+                let raw = item.markingScore
+                    .replacingOccurrences(of: "%", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                return acc + (Double(raw) ?? 0)
+            }
+            if summedMax > 0 {
+                return (earned, summedMax)
+            }
+        }
+        return nil
+    }
+
+    private func formatScore(_ value: Double) -> String {
+        let formatted = String(format: "%.2f", value)
+        var s = formatted
+        while s.contains(".") && (s.hasSuffix("0") || s.hasSuffix(".")) {
+            s.removeLast()
+        }
+        return s
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            headerContent
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !course.items.isEmpty else { return }
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        expanded.toggle()
+                    }
+                }
+
+            if expanded && !course.items.isEmpty {
+                Rectangle().fill(Theme.softLine).frame(height: 1)
+                VStack(spacing: 0) {
+                    ForEach(Array(course.items.enumerated()), id: \.element.id) { idx, item in
+                        HStack(alignment: .center, spacing: 10) {
+                            Text(item.name)
+                                .font(Theme.font(.footnote))
+                                .foregroundColor(Theme.txt)
+                                .multilineTextAlignment(.leading)
+                            Spacer(minLength: 8)
+                            scoreText(for: item)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        .overlay(
+                            Rectangle()
+                                .fill(Theme.softLine)
+                                .frame(height: idx < course.items.count - 1 ? 1 : 0),
+                            alignment: .bottom
+                        )
+                    }
+                }
+            }
+        }
+        .glowCard(radius: 20)
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Theme.accent.opacity(0.22), lineWidth: 1)
+        )
+    }
+
+    private var headerContent: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 0) {
+                    Text(course.code)
+                        .font(Theme.font(.caption).weight(.bold))
+                        .foregroundColor(Theme.accent)
+                    if !course.section.isEmpty {
+                        Text(" · Sec \(course.section)")
+                            .font(Theme.font(.caption))
+                            .foregroundColor(Theme.muted)
+                    }
+                    if !course.creditHour.isEmpty {
+                        Text(" · \(course.creditHour) chr")
+                            .font(Theme.font(.caption))
+                            .foregroundColor(Theme.muted)
+                    }
+                }
+
+                Text(TimetableText.normalCase(course.name))
+                    .font(Theme.font(.subheadline).weight(.semibold))
+                    .foregroundColor(Theme.txt)
+                    .multilineTextAlignment(.leading)
+
+                if let carry = parsedCarry, carry.total < 100 {
+                    targetALine(earned: carry.earned, total: carry.total)
+                }
+            }
+
+            Spacer(minLength: 8)
+
+            if let carry = parsedCarry, carry.total > 0 {
+                let ratio = min(max(carry.earned / carry.total, 0), 1)
+                ZStack {
+                    Circle()
+                        .stroke(Theme.line, lineWidth: 6)
+                    Circle()
+                        .trim(from: 0, to: ratio)
+                        .stroke(Theme.accent, style: StrokeStyle(lineWidth: 6, lineCap: .butt))
+                        .rotationEffect(.degrees(-90))
+                        .shadow(color: Theme.accent.opacity(0.32), radius: 9)
+                    VStack(spacing: 1) {
+                        Text(formatScore(carry.earned))
+                            .font(Theme.font(.headline).weight(.bold))
+                            .foregroundColor(Theme.accent)
+                        Text("/ \(formatScore(carry.total))")
+                            .font(Theme.font(.caption2))
+                            .foregroundColor(Theme.muted)
+                    }
+                }
+                .frame(width: 80, height: 80)
+            } else if !course.carryMark.isEmpty {
+                Text(course.carryMark)
+                    .font(Theme.font(.headline).weight(.bold))
+                    .foregroundColor(Theme.accent)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func targetALine(earned: Double, total: Double) -> some View {
+        let finalWeight = 100.0 - total
+        let needed = 80.0 - earned
+        if needed <= 0 {
+            Text("Already secured an A")
+                .font(Theme.font(.caption2))
+                .foregroundColor(Theme.accent)
+        } else if needed > finalWeight {
+            Text("Max possible: \(formatScore(earned + finalWeight))%")
+                .font(Theme.font(.caption2))
+                .foregroundColor(Theme.muted)
+        } else {
+            (Text("Need ").foregroundColor(Theme.muted)
+             + Text("\(formatScore(needed)) / \(formatScore(finalWeight))").fontWeight(.bold).foregroundColor(Theme.accent)
+             + Text(" for an A").foregroundColor(Theme.muted))
+                .font(Theme.font(.caption2))
+        }
+    }
+
+    private func scoreText(for item: IMaluumCAMItem) -> some View {
+        let actual = item.actualScore.isEmpty ? "-" : item.actualScore
+        if !item.markingScore.isEmpty && !actual.contains("/") {
+            return (Text(actual).fontWeight(.semibold).foregroundColor(Theme.txt)
+                    + Text(" / \(item.markingScore)").foregroundColor(Theme.muted))
+                .font(Theme.font(.footnote))
+        }
+        return Text(actual)
+            .font(Theme.font(.footnote).weight(.semibold))
+            .foregroundColor(Theme.txt)
     }
 }
 
@@ -616,7 +731,6 @@ struct IMaluumFinalExamView: View {
                         }
                         timelineList(entries: entries)
                     }
-                    updatedFooter(snap.savedAt)
                 } else if loading {
                     loadingView("Loading final exams…")
                 } else {
@@ -628,7 +742,7 @@ struct IMaluumFinalExamView: View {
             .padding(.vertical, 16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .appHeader("Final Exam")
+        .appHeader("Final Exam", subtitle: imaluumLoadedSubtitle(store.exams?.savedAt))
         .notebookBack()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -964,8 +1078,6 @@ struct IMaluumResultView: View {
                             }
                         }
                     }
-
-                    updatedFooter(snap.savedAt)
                 } else if loading {
                     loadingView("Loading results…")
                 } else {
@@ -976,7 +1088,7 @@ struct IMaluumResultView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .appHeader("Result")
+        .appHeader("Result", subtitle: imaluumLoadedSubtitle(activeSnapshot?.savedAt))
         .notebookBack()
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -1241,7 +1353,6 @@ struct IMaluumMahallahView: View {
                             mahallahCard(rec)
                         }
                     }
-                    updatedFooter(snap.savedAt)
                 } else if loading {
                     loadingView("Loading MyMahallah…")
                 } else {
@@ -1252,7 +1363,7 @@ struct IMaluumMahallahView: View {
             .padding(16)
         }
         .background(Theme.bg.ignoresSafeArea())
-        .appHeader("MyMahallah")
+        .appHeader("MyMahallah", subtitle: imaluumLoadedSubtitle(store.mahallah?.savedAt))
         .notebookBack()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -1372,7 +1483,7 @@ struct IMaluumFinanceView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .appHeader("Finance")
+        .appHeader("Finance", subtitle: imaluumLoadedSubtitle(store.financePDFUpdatedAt))
         .notebookBack()
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
@@ -1442,12 +1553,4 @@ private func loadingView(_ text: String) -> some View {
     }
     .frame(maxWidth: .infinity)
     .padding(.vertical, 48)
-}
-
-private func updatedFooter(_ date: Date) -> some View {
-    Text("Saved \(date.formatted(date: .abbreviated, time: .shortened))")
-        .font(Theme.font(.caption2))
-        .foregroundColor(Theme.muted)
-        .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.top, 4)
 }
