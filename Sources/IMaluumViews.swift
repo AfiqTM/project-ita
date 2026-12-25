@@ -518,7 +518,6 @@ struct IMaluumCAMView: View {
 private struct IMaluumCAMCourseCard: View {
     let course: IMaluumCAMCourse
     @State private var expanded = true
-    @State private var ringAppear = false
 
     private var parsedCarry: (earned: Double, total: Double)? {
         let cleaned = course.carryMark
@@ -635,13 +634,11 @@ private struct IMaluumCAMCourseCard: View {
                     Circle()
                         .stroke(Theme.line, lineWidth: 6)
                     Circle()
-                        .trim(from: 0, to: ringAppear ? ratio : 0)
+                        .trim(from: 0, to: ratio)
                         .stroke(Theme.accent, style: StrokeStyle(lineWidth: 6, lineCap: .butt))
                         .rotationEffect(.degrees(-90))
                         .shadow(color: Theme.accent.opacity(0.32), radius: 9)
-                        .animation(.spring(response: 0.65, dampingFraction: 0.86), value: ringAppear)
-                        .animation(.spring(response: 0.55, dampingFraction: 0.86), value: ratio)
-                        .onAppear { ringAppear = true }
+                        .transaction { $0.animation = nil }
                     VStack(spacing: 1) {
                         Text(formatScore(carry.earned))
                             .font(Theme.font(.headline).weight(.bold))
@@ -1273,6 +1270,7 @@ struct IMaluumResultView: View {
                     .trim(from: 0, to: gpaRatio)
                     .stroke(Theme.accent, style: StrokeStyle(lineWidth: 8, lineCap: .butt))
                     .rotationEffect(.degrees(-90))
+                    .transaction { $0.animation = nil }
                 VStack(spacing: 2) {
                     Text(s.gpa.isEmpty ? "-" : s.gpa)
                         .font(Theme.font(.title).weight(.bold))
