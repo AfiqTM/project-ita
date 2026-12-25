@@ -305,6 +305,7 @@ extension UIColor {
 // Retro: the usual rounded corners with a thick outline and a hard offset block shadow, like an arcade bezel.
 struct GlowCard: ViewModifier {
     var radius: CGFloat = 14
+    var compact: Bool = false
     @ObservedObject private var themes = ThemeStore.shared
     func body(content: Content) -> some View {
         // One fixed structure (only the values change), so switching theme never rebuilds what is inside the card
@@ -318,7 +319,9 @@ struct GlowCard: ViewModifier {
         let layers: [(Color, CGFloat, CGFloat, CGFloat)]
         switch p.card {
         case .glow, .terminal:
-            layers = [(g.opacity(0.75), 4, 0, 0), (g.opacity(0.30), 10, 0, 0), (Color.clear, 0, 0, 0)]
+            layers = compact
+                ? [(g.opacity(0.85), 5, 0, 0), (g.opacity(0.45), 13, 0, 0), (Color.clear, 0, 0, 0)]
+                : [(g.opacity(0.85), 5, 0, 0), (g.opacity(0.5), 15, 0, 0), (g.opacity(0.25), 32, 0, 0)]
         case .soft:
             layers = [(Color.black.opacity(0.06), 6, 0, 2), (Color.black.opacity(0.04), 18, 0, 6), (Color.clear, 0, 0, 0)]
         case .pixel:
@@ -344,7 +347,9 @@ struct GlowCard: ViewModifier {
     }
 }
 extension View {
-    func glowCard(radius: CGFloat = 14) -> some View { modifier(GlowCard(radius: radius)) }
+    func glowCard(radius: CGFloat = 14, compact: Bool = false) -> some View {
+        modifier(GlowCard(radius: radius, compact: compact))
+    }
 }
 
 // MARK: - Notebook widgets

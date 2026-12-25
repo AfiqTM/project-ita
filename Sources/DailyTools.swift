@@ -210,7 +210,7 @@ private struct IMaluumToolTile: View {
         }
         .padding(11)
         .frame(width: width, height: 92, alignment: .leading)
-        .glowCard(radius: 14)
+        .glowCard(radius: 14, compact: true)
         .contentShape(RoundedRectangle(cornerRadius: Theme.cardRadius(14), style: .continuous))
     }
 }
