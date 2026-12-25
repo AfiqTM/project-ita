@@ -374,7 +374,7 @@ struct AssignmentsTabView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(title).font(Theme.font(.footnote).weight(.semibold)).foregroundColor(Theme.muted)
                         VStack(spacing: 0) {
-                            ForEach(list) { i in row(i) }
+                            ForEach(list) { i in row(i, showLine: i.id != list.last?.id) }
                         }
                         .glowCard()
                     }
@@ -469,7 +469,7 @@ struct AssignmentsTabView: View {
         }
     }
 
-    private func row(_ i: AssignItem) -> some View {
+    private func row(_ i: AssignItem, showLine: Bool = true) -> some View {
         NavigationLink {
             AssignmentView(courseId: i.courseId, module: i.module)
         } label: {
@@ -489,7 +489,7 @@ struct AssignmentsTabView: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
-            .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+            .overlay(Rectangle().fill(Theme.line).frame(height: showLine ? 1 : 0), alignment: .bottom)
         }
         .buttonStyle(.plain)
     }

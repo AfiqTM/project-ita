@@ -644,7 +644,7 @@ struct TodoHistoryView: View {
                                 .buttonStyle(.plain)
                             }
                             .padding(14)
-                            .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+                            .overlay(Rectangle().fill(Theme.line).frame(height: item.id == list.last?.id ? 0 : 1), alignment: .bottom)
                             .contextMenu {
                                 Button(role: .destructive) { todos.delete(item.id) } label: {
                                     Label("Delete", systemImage: "trash")

@@ -206,7 +206,7 @@ struct DailyInfoView: View {
                                     ForEach(g.items) { e in
                                         // a day that is going closes as one piece; otherwise just this row closes
                                         Collapsible(collapsed: collapsing.contains(e.id) && !dayGone, clip: true) {
-                                            DailyRow(entry: e, isNew: highlight.contains(e.id))
+                                            DailyRow(entry: e, isNew: highlight.contains(e.id), showLine: e.id != g.items.last?.id)
                                                 .opacity(fading.contains(e.id) ? 0 : 1)
                                                 .onTapGesture { editing = e }
                                                 .contextMenu { menu(e) }
@@ -400,6 +400,7 @@ struct DailyInfoView: View {
 struct DailyRow: View {
     let entry: DailyEntry
     var isNew = false
+    var showLine = true
 
     private var when: String? {
         var parts: [String] = []
@@ -456,7 +457,7 @@ struct DailyRow: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+        .overlay(Rectangle().fill(Theme.line).frame(height: showLine ? 1 : 0), alignment: .bottom)
         .contentShape(Rectangle())
     }
 }

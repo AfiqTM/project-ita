@@ -603,7 +603,7 @@ struct GradesView: View {
                         }
                     }
                     .padding(14)
-                    .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+                    .overlay(Rectangle().fill(Theme.line).frame(height: g.id == items.last?.id ? 0 : 1), alignment: .bottom)
                 }
                 if loading { ProgressView().tint(Theme.accent).padding() }
                 }
@@ -670,7 +670,7 @@ struct ParticipantsView: View {
                             }
                             .padding(12)
                             .contentShape(Rectangle())
-                            .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+                            .overlay(Rectangle().fill(Theme.line).frame(height: p.id == shown.last?.id ? 0 : 1), alignment: .bottom)
                         }
                         .buttonStyle(.plain)
                     }

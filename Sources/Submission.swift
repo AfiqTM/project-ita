@@ -957,7 +957,7 @@ struct AttendanceView: View {
 
     private var sessionsCard: some View {
         VStack(spacing: 0) {
-            ForEach(shown) { r in recordRow(r) }
+            ForEach(shown) { r in recordRow(r, showLine: r.id != shown.last?.id) }
             if shown.isEmpty {
                 Text("No sessions with this status.").foregroundColor(Theme.muted).padding(14)
             }
@@ -1005,7 +1005,7 @@ struct AttendanceView: View {
         }
     }
 
-    private func recordRow(_ r: AttRecord) -> some View {
+    private func recordRow(_ r: AttRecord, showLine: Bool = true) -> some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(r.date).fontWeight(.medium).foregroundColor(Theme.txt)
@@ -1027,7 +1027,7 @@ struct AttendanceView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+        .overlay(Rectangle().fill(Theme.line).frame(height: showLine ? 1 : 0), alignment: .bottom)
     }
 
     private func applySavedCopy() -> Bool {
@@ -2122,7 +2122,7 @@ struct SharePickerSheet: View {
                                 Spacer(minLength: 0)
                             }
                             .padding(14).contentShape(Rectangle())
-                            .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+                            .overlay(Rectangle().fill(Theme.line).frame(height: f.id == files.last?.id ? 0 : 1), alignment: .bottom)
                         }
                         .buttonStyle(.plain)
                     }

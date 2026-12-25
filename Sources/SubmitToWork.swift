@@ -33,7 +33,7 @@ struct SubmitToWorkSheet: View {
                                             .foregroundColor(Theme.muted)
                                     }
                                     .padding(14).contentShape(Rectangle())
-                                    .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+                                    .overlay(Rectangle().fill(Theme.line).frame(height: c.id == catalog.courses.last?.id ? 0 : 1), alignment: .bottom)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -95,7 +95,7 @@ private struct SubmitWorkList: View {
                                         .foregroundColor(Theme.muted)
                                 }
                                 .padding(14).contentShape(Rectangle())
-                                .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+                                .overlay(Rectangle().fill(Theme.line).frame(height: a.id == items.last?.id ? 0 : 1), alignment: .bottom)
                             }
                             .buttonStyle(.plain)
                         }

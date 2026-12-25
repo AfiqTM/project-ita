@@ -568,7 +568,7 @@ struct CourseGroupsTab: View {
                             }
                             .padding(14)
                             .contentShape(Rectangle())
-                            .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+                            .overlay(Rectangle().fill(Theme.line).frame(height: m.id == modules.last?.id ? 0 : 1), alignment: .bottom)
                         }
                         .buttonStyle(.plain)
                     }

@@ -248,7 +248,7 @@ struct UserProfileView: View {
                         }
                     }
                     .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+                    .overlay(Rectangle().fill(Theme.line).frame(height: c.id == list.last?.id ? 0 : 1), alignment: .bottom)
                 }
             }
             .glowCard()

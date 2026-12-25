@@ -516,7 +516,7 @@ struct CoursesView: View {
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
-                        .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+                        .overlay(Rectangle().fill(Theme.line).frame(height: c.id == s.last?.id ? 0 : 1), alignment: .bottom)
                     }
                     .buttonStyle(.plain)
                 }

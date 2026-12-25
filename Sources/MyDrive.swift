@@ -711,7 +711,7 @@ struct SaveToSubjectSheet: View {
                                         Spacer()
                                     }
                                     .padding(14).contentShape(Rectangle())
-                                    .overlay(Rectangle().fill(Theme.line).frame(height: 1), alignment: .bottom)
+                                    .overlay(Rectangle().fill(Theme.line).frame(height: c.id == catalog.courses.last?.id ? 0 : 1), alignment: .bottom)
                                 }
                                 .buttonStyle(.plain)
                             }
