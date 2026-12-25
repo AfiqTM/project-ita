@@ -1379,13 +1379,35 @@ struct IMaluumMahallahView: View {
         }
     }
 
+    private func formattedMahallahName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "-" }
+        let name = TimetableText.normalCase(trimmed)
+        if name.lowercased().hasPrefix("mahallah") {
+            return name
+        }
+        return "Mahallah \(name)"
+    }
+
+    private func formattedMahallahDate(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.split(separator: "-", omittingEmptySubsequences: false).map { part in
+            let s = String(part)
+            if !s.isEmpty && s.allSatisfy({ $0.isLetter }) {
+                return s.capitalized
+            }
+            return s
+        }.joined(separator: "-")
+    }
+
     private func mahallahCard(_ r: IMaluumMahallahRecord) -> some View {
         let hasCheckin = !r.checkinDate.isEmpty && r.checkinDate != "-"
         let hasCheckout = !r.checkoutDate.isEmpty && r.checkoutDate != "-"
+        let compartment = r.compartment.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
         return VStack(spacing: 14) {
             VStack(spacing: 6) {
-                Text(TimetableText.normalCase(r.mahallah))
+                Text(formattedMahallahName(r.mahallah))
                     .font(Theme.font(.title).weight(.bold))
                     .foregroundColor(Theme.txt)
                     .multilineTextAlignment(.center)
@@ -1402,19 +1424,19 @@ struct IMaluumMahallahView: View {
             HStack(spacing: 12) {
                 statTile(value: r.block, label: "Block")
                 statTile(value: r.room, label: "Room")
-                statTile(value: r.compartment, label: "Compartment")
+                statTile(value: compartment, label: "Compartment")
             }
 
             if hasCheckin || hasCheckout {
                 VStack(spacing: 0) {
                     if hasCheckin {
-                        dateRow(label: "Check-in", value: r.checkinDate)
+                        dateRow(label: "Check-in", value: formattedMahallahDate(r.checkinDate))
                     }
                     if hasCheckin && hasCheckout {
                         Rectangle().fill(Theme.softLine).frame(height: 1)
                     }
                     if hasCheckout {
-                        dateRow(label: "Check-out", value: r.checkoutDate)
+                        dateRow(label: "Check-out", value: formattedMahallahDate(r.checkoutDate))
                     }
                 }
                 .glowCard(radius: 18)

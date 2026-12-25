@@ -85,8 +85,8 @@ private extension View {
         if #available(iOS 17.0, *) {
             self.scrollClipDisabled()
         } else {
-            self.padding(.vertical, 16)
-                .padding(.vertical, -16)
+            self.padding(.vertical, 12)
+                .padding(.vertical, -12)
         }
     }
 }
@@ -210,14 +210,7 @@ private struct IMaluumToolTile: View {
         }
         .padding(11)
         .frame(width: width, height: 92, alignment: .leading)
-        .background {
-            Color.clear
-                .frame(width: width, height: 92)
-                .glowCard(radius: 14)
-                .padding(32)
-                .drawingGroup()
-                .allowsHitTesting(false)
-        }
+        .glowCard(radius: 14, compact: true)
         .contentShape(RoundedRectangle(cornerRadius: Theme.cardRadius(14), style: .continuous))
     }
 }
