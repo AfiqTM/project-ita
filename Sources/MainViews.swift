@@ -529,7 +529,11 @@ struct CoursesView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 22) {
                 ForEach(CourseFilter.allCases) { f in
-                    Button { filter = f } label: {
+                    Button {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            filter = f
+                        }
+                    } label: {
                         Text(f.rawValue)
                             .fontWeight(filter == f ? .semibold : .regular)
                             .foregroundColor(filter == f ? Theme.accent : Theme.txt)

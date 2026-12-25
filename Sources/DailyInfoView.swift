@@ -146,6 +146,7 @@ struct DailyInfoView: View {
     @AppStorage(DevMode.key) private var devOn = false
     @ObservedObject private var store = DailyInfoStore.shared
     @State private var kindFilter: DailyKind?
+    @Namespace private var segmentNS
     @State private var courseFilter: Int?
     @State private var showPast = false
     @State private var showRemoved = false
@@ -291,18 +292,29 @@ struct DailyInfoView: View {
         VStack(alignment: .leading, spacing: 10) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    pill("All", icon: nil, on: kindFilter == nil) { kindFilter = nil }
+                    pill("All", icon: nil, on: kindFilter == nil) {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) { kindFilter = nil }
+                    }
                     ForEach(DailyKind.shown) { k in
-                        pill(k.title, icon: k.icon, on: kindFilter == k) { kindFilter = (kindFilter == k ? nil : k) }
+                        pill(k.title, icon: k.icon, on: kindFilter == k) {
+                            withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) { kindFilter = (kindFilter == k ? nil : k) }
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
+                .animation(.spring(response: 0.26, dampingFraction: 0.86), value: kindFilter)
             }
             .padding(.horizontal, -16)
             HStack(spacing: 10) {
-                segment("Upcoming", on: !showPast && !showRemoved) { showPast = false; showRemoved = false }
-                segment("Past", on: showPast && !showRemoved) { showPast = true; showRemoved = false }
-                segment("Removed", on: showRemoved) { showRemoved = true }
+                segment("Upcoming", on: !showPast && !showRemoved) {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) { showPast = false; showRemoved = false }
+                }
+                segment("Past", on: showPast && !showRemoved) {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) { showPast = true; showRemoved = false }
+                }
+                segment("Removed", on: showRemoved) {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) { showRemoved = true }
+                }
                 Spacer()
                 Menu {
                     Button("All subjects") { courseFilter = nil }
@@ -342,7 +354,14 @@ struct DailyInfoView: View {
             Text(title).font(Theme.font(.subheadline).weight(on ? .bold : .regular))
                 .foregroundColor(on ? Theme.accent : Theme.muted)
                 .padding(.vertical, 4)
-                .overlay(Rectangle().fill(on ? Theme.accent : Color.clear).frame(height: 2), alignment: .bottom)
+                .overlay(alignment: .bottom) {
+                    if on {
+                        Rectangle().fill(Theme.accent).frame(height: 2)
+                            .matchedGeometryEffect(id: "dailySegLine", in: segmentNS)
+                    } else {
+                        Color.clear.frame(height: 2)
+                    }
+                }
         }
         .buttonStyle(.plain)
     }

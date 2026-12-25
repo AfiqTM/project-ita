@@ -270,9 +270,11 @@ struct TimetableView: View {
         Menu {
             ForEach(terms) { term in
                 Button {
-                    selectedTerm = term
-                    if let cached = imaluum.loadSchedule(for: term) {
-                        viewedSnapshot = cached
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        selectedTerm = term
+                        if let cached = imaluum.loadSchedule(for: term) {
+                            viewedSnapshot = cached
+                        }
                     }
                     Task { await refresh(term: term) }
                 } label: {
@@ -342,7 +344,9 @@ struct TimetableView: View {
         defer { loading = false }
         do {
             let fresh = try await IMaluumClient.shared.fetchSchedule(term: term)
-            viewedSnapshot = fresh
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                viewedSnapshot = fresh
+            }
             banner = nil
         } catch {
             IMaluumClient.shared.updateFailureBanner(error)

@@ -56,6 +56,7 @@ struct UserProfileView: View {
     @State private var p: UserProfileData?
     @State private var badges: [UPBadge] = []
     @State private var tab: ProfTab = .about
+    @Namespace private var tabNS
     @State private var loading = true
     @State private var note: String?
 
@@ -156,12 +157,21 @@ struct UserProfileView: View {
     private var tabBar: some View {
         HStack(spacing: 22) {
             ForEach(ProfTab.allCases) { t in
-                Button { tab = t } label: {
+                Button {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                        tab = t
+                    }
+                } label: {
                     VStack(spacing: 6) {
                         Text(t.rawValue)
                             .fontWeight(tab == t ? .semibold : .regular)
                             .foregroundColor(tab == t ? Theme.accent : Theme.txt)
-                        Rectangle().fill(tab == t ? Theme.accent : Color.clear).frame(height: 2)
+                        if tab == t {
+                            Rectangle().fill(Theme.accent).frame(height: 2)
+                                .matchedGeometryEffect(id: "profileTabLine", in: tabNS)
+                        } else {
+                            Color.clear.frame(height: 2)
+                        }
                     }
                 }
                 .buttonStyle(.plain)

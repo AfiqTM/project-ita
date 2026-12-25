@@ -276,23 +276,33 @@ struct SectionCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Button { open.toggle() } label: {
+            Button {
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                    open.toggle()
+                }
+            } label: {
                 HStack {
                     Text(section.name.isEmpty ? "General" : section.name)
                         .fontWeight(.semibold).foregroundColor(Theme.txt)
                         .rocks(20)
                     Spacer()
-                    Image(systemName: open ? "chevron.up" : "chevron.down").foregroundColor(Theme.accent)
+                    Image(systemName: "chevron.down")
+                        .rotationEffect(.degrees(open ? 180 : 0))
+                        .foregroundColor(Theme.accent)
                 }
                 .padding(14)
                 .background(Theme.titleBar)
             }
             if open {
-                ForEach(section.modules.filter { $0.uservisible != false }) { m in
-                    ModuleRow(courseId: courseId, module: m)
+                VStack(spacing: 0) {
+                    ForEach(section.modules.filter { $0.uservisible != false }) { m in
+                        ModuleRow(courseId: courseId, module: m)
+                    }
                 }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .clipped()
         .glowCard()
     }
 }

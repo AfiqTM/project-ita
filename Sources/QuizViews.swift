@@ -1190,7 +1190,9 @@ struct QuizTimerBanner: View {
                 .foregroundColor(hidden ? Theme.muted : color)
             Spacer()
             Button(hidden ? "Show" : "Hide") {
-                hidden.toggle()
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                    hidden.toggle()
+                }
             }
             .font(Theme.font(.caption).weight(.semibold))
             .foregroundColor(Theme.accent)
@@ -1852,7 +1854,9 @@ struct QuizReviewView: View {
                 ForEach(QuizReviewFilter.allCases) { f in
                     let selected = filter == f
                     Button {
-                        filter = f
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            filter = f
+                        }
                     } label: {
                         Text(f.rawValue)
                             .font(Theme.font(.footnote).weight(.semibold))

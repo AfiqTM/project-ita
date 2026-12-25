@@ -100,8 +100,10 @@ struct IMaluumLinkView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                             Button("Use a different matric no. or password") {
-                                useCustomCreds = true
-                                matric = creds.user
+                                withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                                    useCustomCreds = true
+                                    matric = creds.user
+                                }
                             }
                             .font(Theme.font(.caption).weight(.semibold))
                             .foregroundColor(Theme.accent)
@@ -120,8 +122,10 @@ struct IMaluumLinkView: View {
 
                             if chosenMode == .autoLogin && savedCreds != nil {
                                 Button("Use already-saved login instead") {
-                                    useCustomCreds = false
-                                    password = ""
+                                    withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                                        useCustomCreds = false
+                                        password = ""
+                                    }
                                 }
                                 .font(Theme.font(.caption).weight(.semibold))
                                 .foregroundColor(Theme.accent)
@@ -153,9 +157,11 @@ struct IMaluumLinkView: View {
 
                         if editingCredentials && store.isLinked {
                             Button("Cancel") {
-                                editingCredentials = false
-                                useCustomCreds = false
-                                password = ""
+                                withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                                    editingCredentials = false
+                                    useCustomCreds = false
+                                    password = ""
+                                }
                             }
                             .font(Theme.font(.caption).weight(.semibold))
                             .foregroundColor(Theme.muted)
@@ -186,6 +192,10 @@ struct IMaluumLinkView: View {
                 }
             }
             .padding(16)
+            .animation(.spring(response: 0.30, dampingFraction: 0.86), value: store.isLinked)
+            .animation(.spring(response: 0.30, dampingFraction: 0.86), value: editingCredentials)
+            .animation(.spring(response: 0.26, dampingFraction: 0.86), value: useCustomCreds)
+            .animation(.easeInOut(duration: 0.2), value: statusText)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.bg.ignoresSafeArea())
@@ -198,10 +208,12 @@ struct IMaluumLinkView: View {
         }
         .confirmationDialog("Unlink iMa'luum account?", isPresented: $confirmUnlink, titleVisibility: .visible) {
             Button("Unlink & clear saved data", role: .destructive) {
-                store.unlink()
-                editingCredentials = false
-                statusText = "iMa'luum account unlinked."
-                statusError = false
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                    store.unlink()
+                    editingCredentials = false
+                    statusText = "iMa'luum account unlinked."
+                    statusError = false
+                }
             }
         } message: {
             Text("Saved iMa'luum timetable, CAMs, exam, result, mahallah, and finance data will be removed from this phone. Your iTa'leem Saved login is kept.")
@@ -240,10 +252,12 @@ struct IMaluumLinkView: View {
             }
 
             Button("Use a different matric no. or password") {
-                editingCredentials = true
-                useCustomCreds = true
-                chosenMode = store.mode == .oneTime ? .oneTime : .autoLogin
-                matric = store.linkedMatric
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                    editingCredentials = true
+                    useCustomCreds = true
+                    chosenMode = store.mode == .oneTime ? .oneTime : .autoLogin
+                    matric = store.linkedMatric
+                }
             }
             .font(Theme.font(.caption).weight(.semibold))
             .foregroundColor(Theme.accent)
@@ -270,10 +284,12 @@ struct IMaluumLinkView: View {
                     .disabled(busy)
                 } else {
                     Button {
-                        editingCredentials = true
-                        chosenMode = .oneTime
-                        useCustomCreds = true
-                        matric = store.linkedMatric
+                        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                            editingCredentials = true
+                            chosenMode = .oneTime
+                            useCustomCreds = true
+                            matric = store.linkedMatric
+                        }
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "arrow.clockwise")
@@ -323,7 +339,7 @@ struct IMaluumLinkView: View {
     private func modeOption(mode: IMaluumMode, title: String, detail: String) -> some View {
         let selected = chosenMode == mode
         return Button {
-            withAnimation(.easeInOut(duration: 0.15)) { chosenMode = mode }
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) { chosenMode = mode }
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -502,6 +518,7 @@ struct IMaluumCAMView: View {
 private struct IMaluumCAMCourseCard: View {
     let course: IMaluumCAMCourse
     @State private var expanded = true
+    @State private var ringAppear = false
 
     private var parsedCarry: (earned: Double, total: Double)? {
         let cleaned = course.carryMark
@@ -549,7 +566,7 @@ private struct IMaluumCAMCourseCard: View {
                 .contentShape(Rectangle())
                 .onTapGesture {
                     guard !course.items.isEmpty else { return }
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
                         expanded.toggle()
                     }
                 }
@@ -618,10 +635,13 @@ private struct IMaluumCAMCourseCard: View {
                     Circle()
                         .stroke(Theme.line, lineWidth: 6)
                     Circle()
-                        .trim(from: 0, to: ratio)
+                        .trim(from: 0, to: ringAppear ? ratio : 0)
                         .stroke(Theme.accent, style: StrokeStyle(lineWidth: 6, lineCap: .butt))
                         .rotationEffect(.degrees(-90))
                         .shadow(color: Theme.accent.opacity(0.32), radius: 9)
+                        .animation(.spring(response: 0.65, dampingFraction: 0.86), value: ringAppear)
+                        .animation(.spring(response: 0.55, dampingFraction: 0.86), value: ratio)
+                        .onAppear { ringAppear = true }
                     VStack(spacing: 1) {
                         Text(formatScore(carry.earned))
                             .font(Theme.font(.headline).weight(.bold))
@@ -1053,6 +1073,7 @@ struct IMaluumResultView: View {
     @State private var snapshot: IMaluumResultSnapshot?
     @State private var loading = false
     @State private var banner: String?
+    @State private var ringAppear = false
 
     private static let letterGrades: Set<String> = [
         "A", "A-", "A+", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "E", "F"
@@ -1210,8 +1231,10 @@ struct IMaluumResultView: View {
         Menu {
             ForEach(terms) { t in
                 Button {
-                    selectedTerm = t
-                    if let cached = store.loadResult(for: t) { snapshot = cached }
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                        selectedTerm = t
+                        if let cached = store.loadResult(for: t) { snapshot = cached }
+                    }
                     Task { await load(term: t) }
                 } label: {
                     if t == current {
@@ -1248,9 +1271,12 @@ struct IMaluumResultView: View {
                 Circle()
                     .stroke(Theme.line, lineWidth: 8)
                 Circle()
-                    .trim(from: 0, to: gpaRatio)
+                    .trim(from: 0, to: ringAppear ? gpaRatio : 0)
                     .stroke(Theme.accent, style: StrokeStyle(lineWidth: 8, lineCap: .butt))
                     .rotationEffect(.degrees(-90))
+                    .animation(.spring(response: 0.65, dampingFraction: 0.86), value: ringAppear)
+                    .animation(.spring(response: 0.55, dampingFraction: 0.86), value: gpaRatio)
+                    .onAppear { ringAppear = true }
                 VStack(spacing: 2) {
                     Text(s.gpa.isEmpty ? "-" : s.gpa)
                         .font(Theme.font(.title).weight(.bold))
@@ -1363,7 +1389,9 @@ struct IMaluumResultView: View {
         defer { loading = false }
         do {
             let fresh = try await IMaluumClient.shared.fetchResult(term: term)
-            snapshot = fresh
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
+                snapshot = fresh
+            }
             banner = nil
         } catch {
             IMaluumClient.shared.updateFailureBanner(error)

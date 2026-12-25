@@ -933,7 +933,9 @@ struct AttendanceView: View {
     private func filterBar(_ s: AttSummary) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 20) {
-                Button { kindFilter = nil } label: {
+                Button {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) { kindFilter = nil }
+                } label: {
                     Text("All \(s.records.count)")
                         .fontWeight(kindFilter == nil ? .semibold : .regular)
                         .foregroundColor(kindFilter == nil ? Theme.accent : Theme.txt)
@@ -941,15 +943,21 @@ struct AttendanceView: View {
                 ForEach(AttKind.allCases) { k in
                     let n = s.count(k)
                     if n > 0 {
-                        Button { kindFilter = k } label: {
+                        Button {
+                            withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) { kindFilter = k }
+                        } label: {
                             Text("\(k.rawValue) \(n)")
                                 .fontWeight(kindFilter == k ? .semibold : .regular)
                                 .foregroundColor(kindFilter == k ? Theme.accent : Theme.txt)
                         }
                     }
                 }
-                Button { reversed.toggle() } label: {
-                    Image(systemName: "arrow.up.arrow.down").foregroundColor(Theme.muted)
+                Button {
+                    withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) { reversed.toggle() }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .rotationEffect(.degrees(reversed ? 180 : 0))
+                        .foregroundColor(reversed ? Theme.accent : Theme.muted)
                 }
             }
         }
@@ -2095,7 +2103,9 @@ struct SharePickerSheet: View {
                 Spacer()
             }
             Button {
-                selected = allSelected ? [] : Set(files.map { $0.id })
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                    selected = allSelected ? [] : Set(files.map { $0.id })
+                }
             } label: {
                 HStack {
                     Image(systemName: allSelected ? "checkmark.circle.fill" : "circle")
@@ -2113,7 +2123,9 @@ struct SharePickerSheet: View {
                 VStack(spacing: 0) {
                     ForEach(files) { f in
                         Button {
-                            if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                                if selected.contains(f.id) { selected.remove(f.id) } else { selected.insert(f.id) }
+                            }
                         } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: selected.contains(f.id) ? "checkmark.circle.fill" : "circle")
