@@ -133,10 +133,10 @@ struct DailyToolsRow: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 4)
+                .padding(.vertical, 24)
             }
             .padding(.horizontal, -16)
-            .padding(.vertical, -4)
+            .padding(.vertical, -24)
         }
     }
 }
