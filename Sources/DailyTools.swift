@@ -182,11 +182,9 @@ private struct IMaluumToolTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: tool.icon)
-                .font(Theme.font(.subheadline).weight(.semibold))
+                .font(.system(size: 20, weight: .regular))
                 .foregroundColor(Theme.accent)
-                .frame(width: 32, height: 32)
-                .background(Theme.accent.opacity(0.16))
-                .clipShape(Circle())
+                .frame(width: 26, height: 26, alignment: .leading)
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 1) {
                 Text(tool.title)
