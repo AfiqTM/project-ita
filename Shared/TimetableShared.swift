@@ -139,6 +139,13 @@ extension TimetableClass {
 }
 
 extension TimetableData {
+    /// True once 1 hour has passed after the last class of the week ends, so the water resets for the upcoming week.
+    func isWeekWaterReset(at date: Date) -> Bool {
+        guard let lastEnd = classes.map({ ($0.day - 1) * 1440 + $0.endMin }).max() else { return false }
+        let nowWeekMin = Double(TimetableText.weekday(date) - 1) * 1440.0 + TimetableText.exactMinutes(date)
+        return nowWeekMin >= Double(lastEnd + 60)
+    }
+
     /// The first day (today first) that still has classes, and those classes. For today only classes that have not ended.
     func upcoming(from date: Date) -> (offset: Int, classes: [TimetableClass])? {
         let today = TimetableText.weekday(date), now = TimetableText.minutes(date)
@@ -310,6 +317,7 @@ struct TimetableGrid: View {
 
     var body: some View {
         let today = TimetableText.weekday(now)
+        let weekReset = data.isWeekWaterReset(at: now)
         let days = data.days
         let fullColor = renderingMode == .fullColor
         let dayClasses = Dictionary(grouping: data.classes, by: \.day)
@@ -340,7 +348,7 @@ struct TimetableGrid: View {
                                 let idx = list.firstIndex(where: { $0.id == c.id }) ?? 0
                                 let slice = (Double(idx) / Double(total))...(Double(idx + 1) / Double(total))
                                 TimetableBlock(c: c, accent: accent, text: text, muted: muted, scale: scale,
-                                               progress: c.progress(at: now), animated: animated, textScale: textScale,
+                                               progress: weekReset ? nil : c.progress(at: now), animated: animated, textScale: textScale,
                                                showCards: showCards, timeOnTop: timeOnTop, gradientRange: slice)
                                     .contentShape(Rectangle())
                                     .onTapGesture { onSelect?(c) }

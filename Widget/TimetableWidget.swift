@@ -50,6 +50,12 @@ struct TimetableProvider: TimelineProvider {
                     if let d = cal.date(byAdding: .minute, value: m, to: start), d > now { dates.append(d) }
                 }
             }
+            if let last = data.classes.max(by: { (($0.day - 1) * 1440 + $0.endMin) < (($1.day - 1) * 1440 + $1.endMin) }),
+               last.day == today,
+               let resetDate = cal.date(byAdding: .minute, value: last.endMin + 60, to: start),
+               resetDate > now {
+                dates.append(resetDate)
+            }
         }
         let midnight = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)) ?? now.addingTimeInterval(3600 * 6)
         dates.append(midnight)
