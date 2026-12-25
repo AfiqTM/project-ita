@@ -1073,7 +1073,6 @@ struct IMaluumResultView: View {
     @State private var snapshot: IMaluumResultSnapshot?
     @State private var loading = false
     @State private var banner: String?
-    @State private var ringAppear = false
 
     private static let letterGrades: Set<String> = [
         "A", "A-", "A+", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "E", "F"
@@ -1271,12 +1270,9 @@ struct IMaluumResultView: View {
                 Circle()
                     .stroke(Theme.line, lineWidth: 8)
                 Circle()
-                    .trim(from: 0, to: ringAppear ? gpaRatio : 0)
+                    .trim(from: 0, to: gpaRatio)
                     .stroke(Theme.accent, style: StrokeStyle(lineWidth: 8, lineCap: .butt))
                     .rotationEffect(.degrees(-90))
-                    .animation(.spring(response: 0.65, dampingFraction: 0.86), value: ringAppear)
-                    .animation(.spring(response: 0.55, dampingFraction: 0.86), value: gpaRatio)
-                    .onAppear { ringAppear = true }
                 VStack(spacing: 2) {
                     Text(s.gpa.isEmpty ? "-" : s.gpa)
                         .font(Theme.font(.title).weight(.bold))
