@@ -37,6 +37,7 @@ struct IMaluumLinkView: View {
     @State private var matric = ""
     @State private var password = ""
     @State private var useCustomCreds = false
+    @State private var editingCredentials = false
     @State private var busy = false
     @State private var statusText: String?
     @State private var statusError = false
@@ -50,135 +51,135 @@ struct IMaluumLinkView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // Linked status card (if already linked)
-                if store.isLinked {
+                if store.isLinked && !editingCredentials {
                     linkedStatusCard
-                }
-
-                // Where to access widgets
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "rectangle.grid.1x2").foregroundColor(Theme.accent)
-                        Text("WHERE TO FIND WIDGETS")
+                } else {
+                    // Mode chooser
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("SIGN-IN METHOD")
                             .font(Theme.font(.caption).weight(.semibold))
                             .foregroundColor(Theme.muted)
+
+                        modeOption(
+                            mode: .autoLogin,
+                            title: "Save login locally",
+                            detail: "Saves your IIUM login locally (shared with iTa'leem). iMa'luum widgets sign in automatically and reuse your active session while the app is open."
+                        )
+
+                        modeOption(
+                            mode: .oneTime,
+                            title: "One-time login",
+                            detail: "Signs in once to save your iMa'luum info locally. No password is stored, sign in again to refresh new data."
+                        )
                     }
-                    Text("Once linked, open **Noticeboard** (swipe right on the Courses tab) to access your iMa'luum widgets: Class Timetable, CAMs, Final Exam, Result, MyMahallah, and Finance. Class Timetable is also available under Academic Tools and as a Home Screen widget.")
-                        .font(Theme.read(.footnote))
-                        .foregroundColor(Theme.muted)
-                }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading).glowCard()
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading).glowCard()
 
-                // Mode chooser
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("SIGN-IN METHOD")
-                        .font(Theme.font(.caption).weight(.semibold))
-                        .foregroundColor(Theme.muted)
+                    // Credentials & Link action
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("IIUM ACCOUNT")
+                            .font(Theme.font(.caption).weight(.semibold))
+                            .foregroundColor(Theme.muted)
 
-                    modeOption(
-                        mode: .autoLogin,
-                        icon: "key.fill",
-                        title: "Save login locally",
-                        detail: "Saves your IIUM matric no. and password in your iPhone's Keychain (shared with Saved login for iTa'leem). When you open any iMa'luum widget, it signs in automatically if needed and reuses your active session while the app stays open."
-                    )
-
-                    modeOption(
-                        mode: .oneTime,
-                        icon: "arrow.down.doc",
-                        title: "One-time login",
-                        detail: "Signs in once, downloads your current iMa'luum info (Timetable, CAMs, Final Exam, Result, MyMahallah, and Finance PDF), and saves it locally. Your password is not stored—sign in again whenever you want to refresh."
-                    )
-                }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading).glowCard()
-
-                // Credentials & Link action
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("IIUM ACCOUNT")
-                        .font(Theme.font(.caption).weight(.semibold))
-                        .foregroundColor(Theme.muted)
-
-                    if usingSavedAuto, let creds = savedCreds {
-                        HStack(spacing: 12) {
-                            Image(systemName: "checkmark.shield.fill")
-                                .font(.system(size: 20))
-                                .foregroundColor(Theme.accent)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Using saved IIUM login")
-                                    .font(Theme.font(.subheadline).weight(.semibold))
-                                    .foregroundColor(Theme.txt)
-                                Text("Matric no. \(creds.user) · already saved on this iPhone")
-                                    .font(Theme.font(.caption))
-                                    .foregroundColor(Theme.muted)
+                        if usingSavedAuto, let creds = savedCreds {
+                            HStack(spacing: 12) {
+                                Image(systemName: "checkmark.shield.fill")
+                                    .font(.system(size: 20))
+                                    .foregroundColor(Theme.accent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Using saved IIUM login")
+                                        .font(Theme.font(.subheadline).weight(.semibold))
+                                        .foregroundColor(Theme.txt)
+                                    Text("Matric no. \(creds.user) · already saved on this iPhone")
+                                        .font(Theme.font(.caption))
+                                        .foregroundColor(Theme.muted)
+                                }
+                                Spacer()
                             }
-                            Spacer()
-                        }
-                        .padding(12)
-                        .background(Theme.surface2)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-
-                        Button("Use a different matric no. or password") {
-                            useCustomCreds = true
-                            matric = creds.user
-                        }
-                        .font(Theme.font(.caption).weight(.semibold))
-                        .foregroundColor(Theme.accent)
-                        .buttonStyle(.plain)
-                    } else {
-                        TextField("Matric no.", text: $matric)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .padding(10)
-                            .background(Theme.surface2)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        SecureField("Password", text: $password)
-                            .padding(10)
+                            .padding(12)
                             .background(Theme.surface2)
                             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                        if chosenMode == .autoLogin && savedCreds != nil {
-                            Button("Use already-saved login instead") {
-                                useCustomCreds = false
-                                password = ""
+                            Button("Use a different matric no. or password") {
+                                useCustomCreds = true
+                                matric = creds.user
                             }
                             .font(Theme.font(.caption).weight(.semibold))
                             .foregroundColor(Theme.accent)
                             .buttonStyle(.plain)
-                        }
-                    }
+                        } else {
+                            TextField("Matric no.", text: $matric)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .padding(10)
+                                .background(Theme.surface2)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            SecureField("Password", text: $password)
+                                .padding(10)
+                                .background(Theme.surface2)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
-                    Button {
-                        Task { await performLink() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if busy {
-                                ProgressView().tint(Theme.onAccent)
-                                Text("Signing in & syncing…")
-                            } else {
-                                Image(systemName: "link")
-                                Text(actionButtonTitle)
+                            if chosenMode == .autoLogin && savedCreds != nil {
+                                Button("Use already-saved login instead") {
+                                    useCustomCreds = false
+                                    password = ""
+                                }
+                                .font(Theme.font(.caption).weight(.semibold))
+                                .foregroundColor(Theme.accent)
+                                .buttonStyle(.plain)
                             }
                         }
-                        .font(Theme.font(.subheadline).weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(canSubmit ? Theme.accent : Theme.surface2)
-                        .foregroundColor(canSubmit ? Theme.onAccent : Theme.muted)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(busy || !canSubmit)
 
-                    if let statusText {
-                        Text(statusText)
+                        Button {
+                            Task { await performLink() }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if busy {
+                                    ProgressView().tint(Theme.onAccent)
+                                    Text("Signing in & syncing…")
+                                } else {
+                                    Image(systemName: "link")
+                                    Text("Login & Sync")
+                                }
+                            }
+                            .font(Theme.font(.subheadline).weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(canSubmit ? Theme.accent : Theme.surface2)
+                            .foregroundColor(canSubmit ? Theme.onAccent : Theme.muted)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(busy || !canSubmit)
+
+                        if editingCredentials && store.isLinked {
+                            Button("Cancel") {
+                                editingCredentials = false
+                                useCustomCreds = false
+                                password = ""
+                            }
+                            .font(Theme.font(.caption).weight(.semibold))
+                            .foregroundColor(Theme.muted)
+                            .frame(maxWidth: .infinity)
+                            .buttonStyle(.plain)
+                        }
+
+                        if let statusText {
+                            Text(statusText)
+                                .font(Theme.font(.caption))
+                                .foregroundColor(statusError ? Color(hex: ThemeStore.shared.palette.red) : Theme.accent)
+                        }
+
+                        Text("iMa'luum and iTa'leem share the same IIUM account. Saving your login locally here also fills Saved login for iTa'leem so you don't have to enter it twice.")
                             .font(Theme.font(.caption))
-                            .foregroundColor(statusError ? Color(hex: ThemeStore.shared.palette.red) : Theme.accent)
+                            .foregroundColor(Theme.muted)
                     }
-
-                    Text("iMa'luum and iTa'leem share the same IIUM account. Saving your login locally here also fills Saved login for iTa'leem so you don't have to enter it twice.")
-                        .font(Theme.font(.caption))
-                        .foregroundColor(Theme.muted)
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading).glowCard()
                 }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading).glowCard()
+
+                Text("Once linked, swipe right on Courses to open **Noticeboard** and view your iMa'luum widgets (Timetable, CAMs, Finals, Results, MyMahallah, and Finance).")
+                    .font(Theme.font(.caption))
+                    .foregroundColor(Theme.muted)
+                    .padding(.horizontal, 4)
 
                 if devOn && DevMode.allowed(app.site?.fullname) {
                     DevLogCard(channel: .imaluum)
@@ -198,6 +199,7 @@ struct IMaluumLinkView: View {
         .confirmationDialog("Unlink iMa'luum account?", isPresented: $confirmUnlink, titleVisibility: .visible) {
             Button("Unlink & clear saved data", role: .destructive) {
                 store.unlink()
+                editingCredentials = false
                 statusText = "iMa'luum account unlinked."
                 statusError = false
             }
@@ -207,8 +209,12 @@ struct IMaluumLinkView: View {
     }
 
     private var linkedStatusCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("IIUM ACCOUNT")
+                .font(Theme.font(.caption).weight(.semibold))
+                .foregroundColor(Theme.muted)
+
+            HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.mode == .autoLogin ? "Linked · Auto sign-in" : "Linked · One-time sync")
                         .font(Theme.font(.headline))
@@ -233,6 +239,16 @@ struct IMaluumLinkView: View {
                     .clipShape(Capsule())
             }
 
+            Button("Use a different matric no. or password") {
+                editingCredentials = true
+                useCustomCreds = true
+                chosenMode = store.mode == .oneTime ? .oneTime : .autoLogin
+                matric = store.linkedMatric
+            }
+            .font(Theme.font(.caption).weight(.semibold))
+            .foregroundColor(Theme.accent)
+            .buttonStyle(.plain)
+
             HStack(spacing: 12) {
                 if store.mode == .autoLogin {
                     Button {
@@ -242,6 +258,26 @@ struct IMaluumLinkView: View {
                             if busy { ProgressView().tint(Theme.accent) }
                             else { Image(systemName: "arrow.clockwise") }
                             Text("Sync now")
+                        }
+                        .font(Theme.font(.caption).weight(.semibold))
+                        .foregroundColor(Theme.accent)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Theme.surface2)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Theme.line))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy)
+                } else {
+                    Button {
+                        editingCredentials = true
+                        chosenMode = .oneTime
+                        useCustomCreds = true
+                        matric = store.linkedMatric
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                            Text("Sign in & refresh")
                         }
                         .font(Theme.font(.caption).weight(.semibold))
                         .foregroundColor(Theme.accent)
@@ -268,11 +304,23 @@ struct IMaluumLinkView: View {
                 .buttonStyle(.plain)
                 .disabled(busy)
             }
+
+            if let statusText {
+                Text(statusText)
+                    .font(Theme.font(.caption))
+                    .foregroundColor(statusError ? Color(hex: ThemeStore.shared.palette.red) : Theme.accent)
+            }
+
+            Text(store.mode == .autoLogin
+                 ? "iMa'luum and iTa'leem share the same IIUM account. Saving your login locally here also fills Saved login for iTa'leem so you don't have to enter it twice."
+                 : "One-time sync does not store your password on this iPhone. Sign in again whenever you want to refresh your iMa'luum data.")
+                .font(Theme.font(.caption))
+                .foregroundColor(Theme.muted)
         }
         .padding(16).frame(maxWidth: .infinity, alignment: .leading).glowCard()
     }
 
-    private func modeOption(mode: IMaluumMode, icon: String, title: String, detail: String) -> some View {
+    private func modeOption(mode: IMaluumMode, title: String, detail: String) -> some View {
         let selected = chosenMode == mode
         return Button {
             withAnimation(.easeInOut(duration: 0.15)) { chosenMode = mode }
@@ -283,14 +331,9 @@ struct IMaluumLinkView: View {
                     .foregroundColor(selected ? Theme.accent : Theme.muted)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Image(systemName: icon)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(Theme.accent)
-                        Text(title)
-                            .font(Theme.font(.subheadline).weight(.semibold))
-                            .foregroundColor(Theme.txt)
-                    }
+                    Text(title)
+                        .font(Theme.font(.subheadline).weight(.semibold))
+                        .foregroundColor(Theme.txt)
                     Text(detail)
                         .font(Theme.font(.caption))
                         .foregroundColor(Theme.muted)
@@ -357,6 +400,7 @@ struct IMaluumLinkView: View {
             }
             password = ""
             useCustomCreds = false
+            editingCredentials = false
             statusError = false
             statusText = chosenMode == .autoLogin
                 ? "Linked and synced! Your iMa'luum widgets are ready on Noticeboard."
