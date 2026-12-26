@@ -12,9 +12,13 @@ crons = ["* * * * *"]
 binding = "STORE"
 id = "PASTE_KV_NAMESPACE_ID_HERE"
 
-# Daily Info reads announcements with Workers AI (free daily allowance)
+# Noticeboard AI:
+#   Primary  -> Gemini 2.5 Flash: npx wrangler secret put GEMINI_API_KEY
+#   Fallback -> Cloudflare Workers AI (free daily allowance)
 [ai]
 binding = "AI"
 
 [vars]
 SITE = "https://italeemc.iium.edu.my"
+GEMINI_MODEL = "gemini-2.5-flash"
+AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"

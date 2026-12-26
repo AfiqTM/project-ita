@@ -1,4 +1,8 @@
 import SwiftUI
+import UIKit
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 // MARK: - Noticeboard
 //
@@ -380,11 +384,14 @@ final class DailyInfoStore: ObservableObject {
             }
         }
 
-        // 3. AI first (when the server is set up), the built-in reader for anything the AI didn't answer
+        // 3. Primary: Gemini 2.5 Flash (via server, with Workers AI fallback).
+        //    Fallback 1: on-device Apple Foundation Models (iPhone 15 Pro / 16+ on iOS 26+).
+        //    Fallback 2: built-in keyword reader (DailyRules).
         var ai: [String: [DailyDraft]] = [:]
         if !cands.isEmpty {
-            DevLog.add(.ai, "Scan: \(cands.count) new or edited announcement(s), AI "
-                       + (aiReady ? "on" : "off (server address/key not set), built-in keyword reader used"), ok: aiReady)
+            DevLog.add(.ai, "Scan: \(cands.count) new or edited announcement(s), server AI "
+                       + (aiReady ? "on" : "off")
+                       + (DailyInfoAppleAI.isAvailable ? ", Apple Intelligence on-device ready" : ""), ok: aiReady || DailyInfoAppleAI.isAvailable)
         }
         if aiReady && !cands.isEmpty {
             ai = await DailyInfoAI.classify(cands.map {
@@ -394,10 +401,20 @@ final class DailyInfoStore: ObservableObject {
         }
         for cand in cands {
             let key = "d\(cand.disc.discussion)"
-            let byAI = ai[key] != nil
-            let drafts = ai[key] ?? DailyRules.classify(title: cand.disc.name ?? cand.disc.subject ?? "",
-                                                        text: cand.text, posted: cand.posted)
-            apply(drafts, course: cand.course, disc: cand.disc, posted: cand.posted, byAI: byAI,
+            let title = cand.disc.name ?? cand.disc.subject ?? ""
+            var byAI = ai[key] != nil
+            var drafts = ai[key]
+            if drafts == nil && DailyInfoAppleAI.isAvailable {
+                let onDevice = await DailyInfoAppleAI.classify(
+                    course: cand.course.subjectName, title: title, text: cand.text, posted: cand.posted)
+                if let onDevice {
+                    drafts = onDevice
+                    byAI = true
+                    DevLog.add(.ai, "\(key) [\(cand.course.subjectName)]: Apple on-device AI found \(onDevice.count) change(s)", ok: true)
+                }
+            }
+            let finalDrafts = drafts ?? DailyRules.classify(title: title, text: cand.text, posted: cand.posted)
+            apply(finalDrafts, course: cand.course, disc: cand.disc, posted: cand.posted, byAI: byAI,
                   text: cand.text, html: cand.html)
             processed[key] = cand.sig + (byAI ? "|ai" : "|rules")
         }
@@ -506,6 +523,18 @@ enum DailyInfoAI {
     private struct Reply: Decodable {
         var results: [String: [Out]]?
         var failed: [String]?
+        var sources: [String: String]?
+    }
+    private struct ImageReply: Decodable {
+        var changes: [Out]?
+        var courseHint: String?
+        var extractedText: String?
+        var source: String?
+    }
+    struct ImageOutcome {
+        var drafts: [DailyDraft]
+        var courseHint: String?
+        var extractedText: String?
     }
 
     @MainActor static var ready: Bool { AutoAttendance.shared.serverReady }
@@ -527,25 +556,86 @@ enum DailyInfoAI {
         var all: [String: [DailyDraft]] = [:]
         var i = 0
         while i < items.count {
-            let chunk = Array(items[i..<min(i + 4, items.count)])   // a few at a time: keeps each request short
-            i += 4
+            let chunk = Array(items[i..<min(i + 6, items.count)])   // batched into 1 Gemini request per 6 items
+            i += 6
             guard let reply = await request(base: base, key: key, items: chunk) else {
-                DevLog.add(.ai, "\(chunk.count) announcement(s) not answered -> built-in keyword reader used", ok: false)
+                DevLog.add(.ai, "\(chunk.count) announcement(s) not answered -> fallback used", ok: false)
                 continue
             }
             for it in chunk {
                 let tag = "\(it.id) [\(it.course)] \"\(it.title.prefix(50))\""
                 guard let outs = reply.results?[it.id] else {
-                    DevLog.add(.ai, "\(tag): no AI answer -> built-in keyword reader used", ok: false)
+                    DevLog.add(.ai, "\(tag): no AI answer -> fallback used", ok: false)
                     continue
                 }
+                let src = reply.sources?[it.id] ?? "server"
                 let drafts = outs.compactMap { draft($0, posted: it.posted) }
                 all[it.id] = drafts
-                DevLog.add(.ai, "\(tag): " + (drafts.isEmpty ? "AI found no schedule change"
-                    : "AI found " + drafts.map { $0.kind.rawValue + ($0.classDate.map { " " + formatter("yyyy-MM-dd").string(from: $0) } ?? "") }.joined(separator: ", ")), ok: true)
+                DevLog.add(.ai, "\(tag) [\(src)]: " + (drafts.isEmpty ? "no schedule change"
+                    : drafts.map { $0.kind.rawValue + ($0.classDate.map { " " + formatter("yyyy-MM-dd").string(from: $0) } ?? "") }.joined(separator: ", ")), ok: true)
             }
         }
         return all
+    }
+
+    /// Sends a compressed screenshot directly to Gemini 2.5 Flash on the Worker (`POST /classify-image`).
+    /// Returns nil when the server isn't configured, offline, rate-limited (429), or errors out so the caller falls back.
+    @MainActor
+    static func classifyImage(_ imageData: Data, courses: [String], posted: Date = Date()) async -> ImageOutcome? {
+        let auto = AutoAttendance.shared
+        guard auto.serverReady, let base = auto.serverURL else { return nil }
+        guard let jpeg = compressedJPEG(from: imageData, maxDimension: 1280, quality: 0.72) else { return nil }
+
+        var req = URLRequest(url: base.appendingPathComponent("classify-image"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 35
+        req.setValue(auto.state.key, forHTTPHeaderField: "x-key")
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        let day = formatter("yyyy-MM-dd EEEE")
+        let body: [String: Any] = [
+            "today": day.string(from: posted),
+            "mimeType": "image/jpeg",
+            "imageBase64": jpeg.base64EncodedString(),
+            "courses": Array(courses.prefix(20)),
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        DevLog.add(.ai, "POST \(DevLog.label(base))/classify-image (\(jpeg.count / 1024) KB)")
+        let result: (Data, URLResponse)
+        do { result = try await URLSession.shared.data(for: req) }
+        catch { DevLog.network(.ai, error, "classify-image"); return nil }
+        let (data, resp) = result
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? -1
+        let raw = String(data: data, encoding: .utf8) ?? "(not text)"
+        guard code == 200, let reply = try? JSONDecoder().decode(ImageReply.self, from: data) else {
+            DevLog.add(.ai, "classify-image HTTP \(code): \(raw.prefix(250))", ok: false)
+            return nil
+        }
+        let drafts = (reply.changes ?? []).compactMap { draft($0, posted: posted) }
+        let hint = (reply.courseHint ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let extracted = (reply.extractedText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        DevLog.add(.ai, "classify-image [\(reply.source ?? "gemini")]: \(drafts.count) change(s), hint=\"\(hint)\"", ok: true)
+        return ImageOutcome(drafts: drafts,
+                            courseHint: hint.isEmpty ? nil : hint,
+                            extractedText: extracted.isEmpty ? nil : extracted)
+    }
+
+    private static func compressedJPEG(from data: Data, maxDimension: CGFloat, quality: CGFloat) -> Data? {
+        guard let img = UIImage(data: data) else { return nil }
+        let size = img.size
+        let maxSide = max(size.width, size.height)
+        let target: UIImage
+        if maxSide > maxDimension && maxSide > 0 {
+            let scale = maxDimension / maxSide
+            let newSize = CGSize(width: size.width * scale, height: size.height * scale)
+            let format = UIGraphicsImageRendererFormat.default()
+            format.scale = 1
+            target = UIGraphicsImageRenderer(size: newSize, format: format).image { _ in
+                img.draw(in: CGRect(origin: .zero, size: newSize))
+            }
+        } else {
+            target = img
+        }
+        return target.jpegData(compressionQuality: quality)
     }
 
     private static func request(base: URL, key: String, items: [Item]) async -> Reply? {
@@ -614,6 +704,113 @@ enum DailyInfoAI {
                           newStartMin: minutes(o.newStartTime), venue: clean(o.venue).map { String($0.prefix(80)) },
                           summary: summary)
     }
+}
+
+// MARK: - On-device fallback: Apple Foundation Models (iPhone 15 Pro / 16+ running iOS 26+)
+
+enum DailyInfoAppleAI {
+    static var isAvailable: Bool {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            return SystemLanguageModel.default.isAvailable
+        }
+        #endif
+        return false
+    }
+
+    static func classify(course: String, title: String, text: String, posted: Date) async -> [DailyDraft]? {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            return await runOnDevice(course: course, title: title, text: text, posted: posted)
+        }
+        #endif
+        return nil
+    }
+
+    #if canImport(FoundationModels)
+    @available(iOS 26.0, *)
+    @Generable
+    private struct AppleChange {
+        @Guide(description: "One of: cancelled, online, venue, rescheduled, note")
+        var kind: String
+        @Guide(description: "Original class date in YYYY-MM-DD, or empty string")
+        var classDate: String
+        @Guide(description: "Original class time in 24-hour HH:MM, or empty string")
+        var startTime: String
+        @Guide(description: "New date in YYYY-MM-DD for rescheduled only, or empty string")
+        var newDate: String
+        @Guide(description: "New time in 24-hour HH:MM for rescheduled only, or empty string")
+        var newStartTime: String
+        @Guide(description: "New room or online platform, or empty string")
+        var venue: String
+        @Guide(description: "1 to 2 short English sentences summarizing what changed, when, where, and any action needed")
+        var summary: String
+    }
+
+    @available(iOS 26.0, *)
+    @Generable
+    private struct AppleChanges {
+        @Guide(description: "List of schedule changes only. Empty if none.")
+        var changes: [AppleChange]
+    }
+
+    @available(iOS 26.0, *)
+    private static func runOnDevice(course: String, title: String, text: String, posted: Date) async -> [DailyDraft]? {
+        guard SystemLanguageModel.default.isAvailable else { return nil }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd EEEE HH:mm"
+        let instructions = """
+        You read a university lecturer's announcement or screenshot text and list ONLY changes to a scheduled class, lab or tutorial.
+        Allowed kinds: "cancelled", "online", "venue", "rescheduled", "note".
+        Ignore grades, reading material, assignments, quizzes, tests, and exams. Return an empty list if there is no schedule change.
+        Dates are YYYY-MM-DD (Malaysian dates are day first: 05/10 = 5 October). Times are 24-hour HH:MM.
+        Work out relative dates (tomorrow, next Monday) from the Posted date. Leave unknown fields as "".
+        """
+        let prompt = "Subject: \(course)\nPosted: \(df.string(from: posted))\nTitle: \(title)\n\n\(String(text.prefix(4000)))"
+        do {
+            let session = LanguageModelSession(instructions: instructions)
+            let response = try await session.respond(to: prompt, generating: AppleChanges.self)
+            let dateOnly = DateFormatter()
+            dateOnly.locale = Locale(identifier: "en_US_POSIX")
+            dateOnly.dateFormat = "yyyy-MM-dd"
+            let cal = Calendar.current
+            func parseDay(_ s: String) -> Date? {
+                let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !t.isEmpty, let d = dateOnly.date(from: t) else { return nil }
+                let dd = cal.startOfDay(for: d)
+                guard dd >= posted.addingTimeInterval(-14 * 86400), dd <= posted.addingTimeInterval(200 * 86400) else { return nil }
+                return dd
+            }
+            func parseMin(_ s: String) -> Int? {
+                let parts = s.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ":").compactMap { Int($0) }
+                guard parts.count >= 2, (0..<24).contains(parts[0]), (0..<60).contains(parts[1]) else { return nil }
+                return parts[0] * 60 + parts[1]
+            }
+            func clean(_ s: String) -> String? {
+                let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+                return t.isEmpty ? nil : t
+            }
+            return response.content.changes.prefix(4).compactMap { c in
+                let rawKind = c.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                guard let kind = DailyKind(rawValue: rawKind), !kind.isWork else { return nil }
+                let summary = clean(c.summary).map { String($0.prefix(700)) } ?? kind.title
+                return DailyDraft(
+                    kind: kind,
+                    classDate: parseDay(c.classDate),
+                    startMin: parseMin(c.startTime),
+                    newDate: parseDay(c.newDate),
+                    newStartMin: parseMin(c.newStartTime),
+                    venue: clean(c.venue).map { String($0.prefix(80)) },
+                    summary: summary
+                )
+            }
+        } catch {
+            DevLog.add(.ai, "Apple on-device AI failed: \(error.localizedDescription)", ok: false)
+            return nil
+        }
+    }
+    #endif
 }
 
 // MARK: - Built-in reader (used when the AI server isn't set up or doesn't answer)

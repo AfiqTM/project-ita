@@ -134,38 +134,72 @@ enum DailyCapture {
             MoodleAPI.shared.token = s.token
             MoodleAPI.shared.privateToken = s.privateToken
         }
-        var raw = text ?? ""
-        if let d = imageData { raw = await recognizeText(data: d) }
-        let clean = tidy(raw)
-        guard clean.count > 5 else {
-            let why: String
-            if imageData == nil && (text ?? "").isEmpty {
-                why = "The screenshot was empty. In the Shortcut, delete Send to Noticeboard, add it again right after Take Screenshot and check its field says \"Screenshot\"."
-            } else if imageData != nil {
-                why = "I couldn't read any text in that picture."
-            } else { why = "There was no text to read." }
-            return Outcome(message: why + " Nothing was added.", entries: [])
-        }
-
         let catalog = CourseCatalog()
         await catalog.loadIfNeeded()
-        let course = match(clean, in: catalog.courses)
         let now = Date()
 
-        var drafts: [DailyDraft] = []
-        if DailyInfoAI.ready {
-            let answer = await DailyInfoAI.classify([
-                DailyInfoAI.Item(id: "shot", course: course?.subjectName ?? "", posted: now, title: "Screenshot", text: clean)])
-            drafts = answer["shot"] ?? []
+        // 1. If we have a screenshot image and the server is ready, send the raw image directly to Gemini 2.5 Flash
+        var course: Course?
+        var clean = tidy(text ?? "")
+        var drafts: [DailyDraft]? = nil
+
+        if let data = imageData, DailyInfoAI.ready {
+            if let imgRes = await DailyInfoAI.classifyImage(data, courses: catalog.courses.map(\.subjectName), posted: now) {
+                drafts = imgRes.drafts
+                if let extracted = imgRes.extractedText, !extracted.isEmpty {
+                    clean = extracted
+                }
+                if let hint = imgRes.courseHint, !hint.isEmpty {
+                    course = match(hint, in: catalog.courses)
+                }
+            }
         }
-        if drafts.isEmpty { drafts = DailyRules.classify(title: "", text: clean, posted: now) }
-        if drafts.isEmpty {
-            let note = clean.replacingOccurrences(of: "\n", with: " ")
-            drafts = [DailyDraft(kind: .note, classDate: nil, startMin: nil, newDate: nil, newStartMin: nil, venue: nil,
-                                 summary: note.count > 600 ? String(note.prefix(597)) + "…" : note)]
+
+        // 2. Fallback / text-only path: run Vision OCR if needed
+        if drafts == nil {
+            if let data = imageData {
+                let ocr = await recognizeText(data: data)
+                clean = tidy(ocr)
+            }
+            guard clean.count > 5 else {
+                let why: String
+                if imageData == nil && (text ?? "").isEmpty {
+                    why = "The screenshot was empty. In the Shortcut, delete Send to Noticeboard, add it again right after Take Screenshot and check its field says \"Screenshot\"."
+                } else if imageData != nil {
+                    why = "I couldn't read any text in that picture."
+                } else { why = "There was no text to read." }
+                return Outcome(message: why + " Nothing was added.", entries: [])
+            }
+
+            course = match(clean, in: catalog.courses)
+
+            // 2a. Primary online (Gemini 2.5 Flash batched / Workers AI fallback via Worker)
+            if DailyInfoAI.ready {
+                let answer = await DailyInfoAI.classify([
+                    DailyInfoAI.Item(id: "shot", course: course?.subjectName ?? "", posted: now, title: "Screenshot", text: clean)])
+                drafts = answer["shot"]
+            }
+            // 2b. Fallback 1: Apple Foundation Models (on-device, iPhone 15 Pro / 16+ on iOS 26+)
+            if drafts == nil && DailyInfoAppleAI.isAvailable {
+                drafts = await DailyInfoAppleAI.classify(
+                    course: course?.subjectName ?? "", title: "Screenshot", text: clean, posted: now)
+            }
+        } else if course == nil && !clean.isEmpty {
+            course = match(clean, in: catalog.courses)
+        }
+
+        // 3. Fallback 2: built-in keyword reader (DailyRules)
+        var resolved = drafts ?? []
+        if resolved.isEmpty && !clean.isEmpty {
+            resolved = DailyRules.classify(title: "", text: clean, posted: now)
+        }
+        if resolved.isEmpty {
+            let note = (clean.isEmpty ? "Screenshot notice" : clean).replacingOccurrences(of: "\n", with: " ")
+            resolved = [DailyDraft(kind: .note, classDate: nil, startMin: nil, newDate: nil, newStartMin: nil, venue: nil,
+                                   summary: note.count > 600 ? String(note.prefix(597)) + "…" : note)]
         }
         let before = DailyInfoStore.shared.entries.count
-        let added = DailyInfoStore.shared.addCaptured(drafts, course: course, text: clean)
+        let added = DailyInfoStore.shared.addCaptured(resolved, course: course, text: clean)
         let isNew = DailyInfoStore.shared.entries.count > before
 
         let first = added[0]
@@ -173,7 +207,7 @@ enum DailyCapture {
         if let n = first.courseName { bits.append(n) }
         if let d = first.newDate ?? first.classDate { bits.append(shortDay(d)) }
         let extra = added.count > 1 ? " (+\(added.count - 1) more)" : ""
-        let unsure = (first.kind == .note && drafts.count == 1) ? " I wasn't sure what it was, so it is saved as a notice." : ""
+        let unsure = (first.kind == .note && resolved.count == 1) ? " I wasn't sure what it was, so it is saved as a notice." : ""
         return Outcome(message: (isNew ? "Added to Noticeboard: " : "Already in Noticeboard: ") + bits.joined(separator: " · ") + extra + "." + unsure, entries: added)
     }
 

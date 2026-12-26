@@ -14,7 +14,18 @@ opens the attendance page and presses "Submit attendance" (status Present).
 3. Tick your subjects.
 
 ## Noticeboard (AI)
-The app's Noticeboard page sends new announcements to `POST /classify`, which asks Workers AI (`@cf/meta/llama-3.1-8b-instruct`, free daily allowance) which classes are cancelled / online / moved / rescheduled. It needs the `[ai]` binding already in `wrangler.toml`: just `npx wrangler deploy` again after updating. To use another model, add `AI_MODEL = "@cf/..."` under `[vars]`. If the endpoint answers an error, the app falls back to its built-in keyword reader. Announcement text is processed by Cloudflare Workers AI and is not stored by this server.
+The app's Noticeboard uses a 3-tier AI chain:
+1. **Primary (online): Gemini 2.5 Flash** via Google AI Studio (`GEMINI_API_KEY` secret).
+   - Text announcements (`POST /classify`) are **batched** into 1 Gemini call per refresh and cached in KV (`ai:v1:<hash>`) for 14 days so shared class announcements cost 0 extra calls.
+   - Screenshots (`POST /classify-image`) send the compressed image directly to Gemini 2.5 Flash so it reads WhatsApp group titles, reply bubbles, circled dates, and Manglish natively.
+2. **Server fallback: Cloudflare Workers AI** (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, free daily allowance) when `GEMINI_API_KEY` is missing, rate-limited (429), or errors.
+3. **On-device fallback (in the iOS app)**: **Apple Foundation Models** (iPhone 15 Pro / 16+ on iOS 26+) → built-in keyword reader (`DailyRules`).
+
+To enable Gemini 2.5 Flash:
+1. Get a free API key at https://aistudio.google.com/apikey
+2. In this `Server` folder, run:
+   - `npx wrangler secret put GEMINI_API_KEY` -> paste the key
+   - `npx wrangler deploy`
 
 ## Good to know
 - The server stores your Moodle token (and private token) so it can sign in for you. Deploy your own copy; don't share the key.

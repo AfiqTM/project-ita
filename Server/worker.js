@@ -51,14 +51,88 @@ export default {
     }
 
     if (url.pathname === "/classify" && req.method === "POST") {
-      if (!env.AI) return json({ error: "AI binding missing: add [ai] binding = \"AI\" to wrangler.toml and redeploy" }, 501);
+      if (!env.GEMINI_API_KEY && !env.AI) {
+        return json({ error: "No AI configured: add GEMINI_API_KEY secret (or [ai] binding = \"AI\") and redeploy" }, 501);
+      }
       const b = await req.json();
       const items = (b.items || []).slice(0, 6);
-      const results = {}, failed = [];
-      await Promise.all(items.map(async it => {
-        try { results[it.id] = await classifyOne(env, b.today, it); } catch (e) { failed.push(it.id); }
-      }));
-      return json({ results, failed });
+      const results = {}, failed = [], sources = {};
+      const uncached = [];
+
+      // 1. Check KV cache first (shared announcements across students cost 0 AI calls)
+      for (const it of items) {
+        const key = await cacheKey(it);
+        if (env.STORE && key) {
+          const hit = await env.STORE.get(key);
+          if (hit) {
+            try {
+              results[it.id] = JSON.parse(hit);
+              sources[it.id] = "cache";
+              continue;
+            } catch {}
+          }
+        }
+        uncached.push({ it, key });
+      }
+
+      // 2. Primary: Gemini 2.5 Flash (single batched call for all uncached items)
+      let remaining = uncached;
+      if (env.GEMINI_API_KEY && uncached.length > 0) {
+        try {
+          const batchRes = await classifyBatchGemini(env, b.today, uncached.map(x => x.it));
+          const stillMissing = [];
+          for (const entry of uncached) {
+            const ans = batchRes[entry.it.id];
+            if (Array.isArray(ans)) {
+              results[entry.it.id] = ans;
+              sources[entry.it.id] = "gemini";
+              if (env.STORE && entry.key) {
+                await env.STORE.put(entry.key, JSON.stringify(ans), { expirationTtl: 14 * 86400 });
+              }
+            } else {
+              stillMissing.push(entry);
+            }
+          }
+          remaining = stillMissing;
+        } catch (e) {
+          // Fall through to Workers AI on 429 / network / parse errors
+        }
+      }
+
+      // 3. Fallback: Cloudflare Workers AI
+      if (env.AI && remaining.length > 0) {
+        await Promise.all(remaining.map(async entry => {
+          try {
+            const ans = await classifyOneWorkersAI(env, b.today, entry.it);
+            results[entry.it.id] = ans;
+            sources[entry.it.id] = "workers-ai";
+            if (env.STORE && entry.key) {
+              await env.STORE.put(entry.key, JSON.stringify(ans), { expirationTtl: 14 * 86400 });
+            }
+          } catch {
+            failed.push(entry.it.id);
+          }
+        }));
+      } else {
+        for (const entry of remaining) failed.push(entry.it.id);
+      }
+
+      return json({ results, failed, sources });
+    }
+
+    if (url.pathname === "/classify-image" && req.method === "POST") {
+      if (!env.GEMINI_API_KEY) {
+        return json({ error: "GEMINI_API_KEY not configured" }, 501);
+      }
+      const b = await req.json();
+      if (!b.imageBase64) return json({ error: "missing imageBase64" }, 400);
+      try {
+        const out = await classifyImageGemini(env, b.today, b.imageBase64, b.mimeType || "image/jpeg", b.courses || []);
+        return json({ ok: true, source: "gemini", ...out });
+      } catch (e) {
+        const status = e && e.status === 429 ? 429 : 502;
+        return json({ error: String(e && e.message || e), status }, status);
+      }
     }
 
     if (url.pathname === "/status") {
@@ -251,9 +325,144 @@ Rules:
 - Leave a field as "" when the announcement does not say it. Never guess.
 - summary: 1 to 3 short sentences in English that give the student everything needed without opening the announcement: what changed, for which class, when, where / how to join, and anything they must do. Keep every date, time, room and deadline exactly as written. Do not copy greetings or sign-offs. Do not write web addresses; they are added by the app.`;
 
-async function classifyOne(env, today, it) {
+const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+
+const GEMINI_CHANGE_PROPS = {
+  kind: { type: "STRING", enum: KINDS },
+  classDate: { type: "STRING" },
+  startTime: { type: "STRING" },
+  newDate: { type: "STRING" },
+  newStartTime: { type: "STRING" },
+  venue: { type: "STRING" },
+  summary: { type: "STRING" },
+};
+
+const GEMINI_BATCH_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    items: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          id: { type: "STRING" },
+          changes: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: GEMINI_CHANGE_PROPS,
+              required: ["kind", "summary"],
+            },
+          },
+        },
+        required: ["id", "changes"],
+      },
+    },
+  },
+  required: ["items"],
+};
+
+const GEMINI_IMAGE_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    courseHint: { type: "STRING" },
+    extractedText: { type: "STRING" },
+    changes: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: GEMINI_CHANGE_PROPS,
+        required: ["kind", "summary"],
+      },
+    },
+  },
+  required: ["changes"],
+};
+
+async function cacheKey(it) {
+  const raw = `${it.course || ""}|${it.title || ""}|${String(it.text || "").trim().toLowerCase().replace(/\s+/g, " ").slice(0, 6000)}`;
+  if (!raw || raw.length < 10) return null;
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
+  return "ai:v1:" + hex;
+}
+
+function cleanChanges(arr) {
+  if (!Array.isArray(arr)) return [];
+  return arr.filter(c => c && KINDS.includes(c.kind)).slice(0, 4);
+}
+
+async function callGemini(env, parts, responseSchema, maxOutputTokens = 1400) {
+  const model = env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents: [{ role: "user", parts }],
+      generationConfig: {
+        temperature: 0,
+        maxOutputTokens,
+        responseMimeType: "application/json",
+        responseSchema,
+        thinkingConfig: { thinkingBudget: 0 },
+      },
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    const err = new Error(`Gemini HTTP ${res.status}: ${errText.slice(0, 200)}`);
+    err.status = res.status;
+    throw err;
+  }
+  const data = await res.json();
+  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  if (!text) throw new Error("Empty Gemini response");
+  return JSON.parse(text);
+}
+
+async function classifyBatchGemini(env, today, items) {
+  const lines = items.map(it =>
+    `--- ITEM id="${it.id}" ---\nSubject: ${it.course}\nPosted: ${it.posted}\nTitle: ${it.title}\n${String(it.text || "").slice(0, 6000)}`
+  ).join("\n\n");
+  const prompt = `Today: ${today}\nClassify EACH item below independently. Return every item's exact "id" in the "items" array with its "changes" array.\n\n${lines}`;
+  const parsed = await callGemini(env, [{ text: prompt }], GEMINI_BATCH_SCHEMA, 1600);
+  const out = {};
+  if (parsed && Array.isArray(parsed.items)) {
+    for (const entry of parsed.items) {
+      if (entry && typeof entry.id === "string" && Array.isArray(entry.changes)) {
+        out[entry.id] = cleanChanges(entry.changes);
+      }
+    }
+  }
+  return out;
+}
+
+async function classifyImageGemini(env, today, imageBase64, mimeType, courses) {
+  const courseList = Array.isArray(courses) && courses.length
+    ? `\nStudent's enrolled subjects:\n- ${courses.slice(0, 20).join("\n- ")}`
+    : "";
+  const prompt = `Today: ${today}${courseList}\nRead this screenshot (WhatsApp, Telegram, iTa'leem, email, calendar, etc.). Extract all class schedule changes into "changes". Set "courseHint" to the matching enrolled subject name (or the group/course name shown in the image, or "" if unknown). Set "extractedText" to a brief plain-text transcription of the relevant message.`;
+  const parsed = await callGemini(
+    env,
+    [
+      { text: prompt },
+      { inlineData: { mimeType, data: imageBase64 } },
+    ],
+    GEMINI_IMAGE_SCHEMA,
+    1200
+  );
+  return {
+    changes: cleanChanges(parsed?.changes),
+    courseHint: typeof parsed?.courseHint === "string" ? parsed.courseHint : "",
+    extractedText: typeof parsed?.extractedText === "string" ? parsed.extractedText : "",
+  };
+}
+
+async function classifyOneWorkersAI(env, today, it) {
   const user = `Today: ${today}\nSubject: ${it.course}\nPosted: ${it.posted}\nTitle: ${it.title}\n\n${String(it.text || "").slice(0, 6000)}`;
-  const out = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct", {
+  const out = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
     messages: [{ role: "system", content: SYSTEM }, { role: "user", content: user }],
     response_format: { type: "json_schema", json_schema: SCHEMA },
     max_tokens: 900,
@@ -265,5 +474,5 @@ async function classifyOne(env, today, it) {
     r = JSON.parse(m ? m[0] : r);
   }
   if (!r || !Array.isArray(r.changes)) throw new Error("bad AI answer");
-  return r.changes.filter(c => c && KINDS.includes(c.kind)).slice(0, 4);
+  return cleanChanges(r.changes);
 }
