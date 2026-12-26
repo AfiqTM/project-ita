@@ -325,7 +325,7 @@ Rules:
 - Leave a field as "" when the announcement does not say it. Never guess.
 - summary: 1 to 3 short sentences in English that give the student everything needed without opening the announcement: what changed, for which class, when, where / how to join, and anything they must do. Keep every date, time, room and deadline exactly as written. Do not copy greetings or sign-offs. Do not write web addresses; they are added by the app.`;
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const GEMINI_CHANGE_PROPS = {
   kind: { type: "STRING", enum: KINDS },
@@ -384,7 +384,7 @@ async function cacheKey(it) {
   if (!raw || raw.length < 10) return null;
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
   const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
-  return "ai:v1:" + hex;
+  return "ai:v2:" + hex;
 }
 
 function cleanChanges(arr) {
@@ -406,7 +406,6 @@ async function callGemini(env, parts, responseSchema, maxOutputTokens = 1400) {
         maxOutputTokens,
         responseMimeType: "application/json",
         responseSchema,
-        thinkingConfig: { thinkingBudget: 0 },
       },
     }),
   });
