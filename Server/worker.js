@@ -8,13 +8,121 @@
 const UA = "Mozilla/5.0 (Linux; Android 13) MoodleMobile";
 const GRACE = 10 * 60 * 1000;         // keep retrying this long after the window ends
 const COOLDOWN = 6.5 * 60 * 1000;     // Moodle gives one auto-login key per 6 minutes
+const USER_TOKEN_TTL = 30 * 86400 * 1000; // 30 days
 
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
 
+function normText(s) {
+  return String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function b64url(bytes) {
+  let str = "";
+  for (const b of bytes) str += String.fromCharCode(b);
+  return btoa(str).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function hmacSign(secret, data) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(data));
+  return b64url(new Uint8Array(sig));
+}
+
+async function signUserToken(secret, userid, fullname) {
+  const payload = b64url(new TextEncoder().encode(JSON.stringify({
+    uid: Number(userid),
+    fn: normText(fullname),
+    exp: Date.now() + USER_TOKEN_TTL,
+  })));
+  const sig = await hmacSign(secret, payload);
+  return `${payload}.${sig}`;
+}
+
+async function verifyUserToken(secret, token) {
+  if (!token || !secret) return null;
+  const parts = String(token).split(".");
+  if (parts.length !== 2) return null;
+  const expected = await hmacSign(secret, parts[0]);
+  if (parts[1].length !== expected.length) return null;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= parts[1].charCodeAt(i) ^ expected.charCodeAt(i);
+  if (diff !== 0) return null;
+  try {
+    const raw = atob(parts[0].replace(/-/g, "+").replace(/_/g, "/"));
+    const data = JSON.parse(raw);
+    if (!data || !data.exp || Date.now() > data.exp) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+async function loadAllowedList(env) {
+  if (!env.STORE) return [];
+  try {
+    const raw = await env.STORE.get("android_allowed");
+    const arr = JSON.parse(raw || "[]");
+    return Array.isArray(arr) ? arr.map(normText).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function isUserAllowed(allowed, info) {
+  if (!allowed.length) return false;
+  const full = normText(info.fullname);
+  const user = normText(info.username);
+  const uid = String(info.userid || "");
+  return allowed.some(entry =>
+    (full && full.includes(entry)) ||
+    (user && user === entry) ||
+    (uid && uid === entry)
+  );
+}
+
 export default {
   async fetch(req, env) {
-    if (req.headers.get("x-key") !== env.ACCESS_KEY) return json({ error: "bad key" }, 401);
     const url = new URL(req.url);
+
+    // Server-verified Android allowlist check (no shared ACCESS_KEY embedded in the APK)
+    if (url.pathname === "/auth/check" && req.method === "POST") {
+      try {
+        const b = await req.json();
+        const wstoken = String(b.token || "").trim();
+        if (!wstoken) return json({ ok: false, error: "Missing token" }, 400);
+        const site = (env.SITE || "https://italeemc.iium.edu.my").replace(/\/$/, "");
+        const apiUrl = `${site}/webservice/rest/server.php?wstoken=${encodeURIComponent(wstoken)}&wsfunction=core_webservice_get_site_info&moodlewsrestformat=json`;
+        const moodleRes = await fetch(apiUrl, { headers: { "user-agent": UA } });
+        if (!moodleRes.ok) return json({ ok: false, error: "Could not verify with iTa'leem" }, 502);
+        const info = await moodleRes.json();
+        if (!info || info.exception || !info.userid) {
+          return json({ ok: false, error: "Invalid iTa'leem session" }, 401);
+        }
+        const allowed = await loadAllowedList(env);
+        if (!isUserAllowed(allowed, info)) {
+          return json({ ok: false, error: "Your name is not allowed to use the app" }, 403);
+        }
+        const sessionToken = await signUserToken(env.ACCESS_KEY, info.userid, info.fullname);
+        return json({ ok: true, sessionToken, userid: info.userid, fullname: info.fullname });
+      } catch (e) {
+        return json({ ok: false, error: "Verification error" }, 502);
+      }
+    }
+
+    const hasMasterKey = req.headers.get("x-key") === env.ACCESS_KEY;
+    let authedUser = null;
+    if (!hasMasterKey) {
+      const userTok = req.headers.get("x-user-token");
+      const verified = await verifyUserToken(env.ACCESS_KEY, userTok);
+      if (verified) {
+        const allowed = await loadAllowedList(env);
+        if (isUserAllowed(allowed, { userid: verified.uid, fullname: verified.fn, username: "" })) {
+          authedUser = verified;
+        }
+      }
+    }
+    if (!hasMasterKey && !authedUser) return json({ error: "bad key" }, 401);
     if (url.pathname === "/ping") return json({ ok: true, now: Date.now() });
 
     if (url.pathname === "/sync" && req.method === "POST") {
