@@ -730,7 +730,7 @@ enum DailyInfoAppleAI {
     #if canImport(FoundationModels)
     @available(iOS 26.0, *)
     @Generable
-    private struct AppleChange {
+    struct AppleChange {
         @Guide(description: "One of: cancelled, online, venue, rescheduled, note")
         var kind: String
         @Guide(description: "Original class date in YYYY-MM-DD, or empty string")
@@ -749,7 +749,7 @@ enum DailyInfoAppleAI {
 
     @available(iOS 26.0, *)
     @Generable
-    private struct AppleChanges {
+    struct AppleChanges {
         @Guide(description: "List of schedule changes only. Empty if none.")
         var changes: [AppleChange]
     }
